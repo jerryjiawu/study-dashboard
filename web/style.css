@@ -254,8 +254,11 @@ kbd {
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
+.clock { display: inline-block; position: relative; }
 .clock .ampm {
-  margin-left: 0.12em;
+  position: absolute;
+  left: 100%; bottom: 0.14em;
+  margin-left: 0.1em;
   font-size: 0.24em;
   font-weight: 500;
   letter-spacing: 0.04em;
