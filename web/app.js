@@ -388,7 +388,9 @@ $("swReset").addEventListener("click", () => act("/api/stopwatch", { action: "re
 
 function renderClock() {
   const d = new Date();
-  $("clock").textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const h12 = d.getHours() % 12 || 12;
+  const ampm = d.getHours() < 12 ? "AM" : "PM";
+  $("clock").innerHTML = `${h12}:${String(d.getMinutes()).padStart(2, "0")}<span class="ampm">${ampm}</span>`;
   $("greeting").textContent = timeOfDay(d.getHours()).greeting;
   $("date").textContent = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 }
