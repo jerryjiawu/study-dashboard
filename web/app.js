@@ -19,6 +19,7 @@ const ICONS = {
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   link: '<svg class="icon" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>',
   x: '<svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  target: '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
 };
 
 function toast(msg, ms = 3500) {
@@ -31,11 +32,57 @@ function toast(msg, ms = 3500) {
 
 /* ================================================================ time of day */
 
+// Real weather for University Hill (from /api/weather), or null when offline.
+let WX = null;
+const wxFresh = () => WX && Date.now() / 1000 - WX.fetched < 3600;
+
+// Scene follows the real sun: "sunset" clip from 30 min before to 60 min after
+// sunrise and from 60 min before to 30 min after sunset; night outside that.
+function sceneNow(h) {
+  if (wxFresh()) {
+    const now = Date.now() / 1000, r = WX.sunrise, s = WX.sunset;
+    if (now < r - 1800 || now > s + 1800) return "night";
+    if (now < r + 3600 || now > s - 3600) return "sunset";
+    return "day";
+  }
+  // offline fallback: fixed hours
+  if (h >= 5 && h < 12) return "sunset";
+  if (h >= 12 && h < 17) return "day";
+  if (h >= 17 && h < 20) return "sunset";
+  return "night";
+}
+
 function timeOfDay(h = new Date().getHours()) {
-  if (h >= 5 && h < 12) return { greeting: "Good morning", scene: "sunset" };
-  if (h >= 12 && h < 17) return { greeting: "Good afternoon", scene: "day" };
-  if (h >= 17 && h < 20) return { greeting: "Good evening", scene: "sunset" };
-  return { greeting: "Good night", scene: "night" };
+  const greeting = h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 17 ? "Good afternoon" : h >= 17 && h < 21 ? "Good evening" : "Good night";
+  return { greeting, scene: sceneNow(h) };
+}
+
+// Rain follows the real weather; with no data, fall back to random showers.
+const fallbackRain = { on: false, until: Date.now() + rand(90, 360) * 1000 };
+function wantRain() {
+  if (wxFresh()) return WX.raining;
+  if (Date.now() > fallbackRain.until) {
+    fallbackRain.on = !fallbackRain.on;
+    fallbackRain.until = Date.now() + (fallbackRain.on ? rand(60, 300) : rand(90, 360)) * 1000;
+  }
+  return fallbackRain.on;
+}
+
+async function pollWeather() {
+  try {
+    const w = await api("/api/weather");
+    if (w.status === "ok") WX = w;
+  } catch {}
+  renderWeather();
+}
+
+function renderWeather() {
+  const el = $("wx");
+  if (!wxFresh()) { el.textContent = ""; return; }
+  const t = WX.temp != null ? `${Math.round(WX.temp)}°` : "";
+  el.textContent = [t, WX.label, WX.place].filter(Boolean).join(" · ");
+  el.title = `Sunrise ${fmtTime(new Date(WX.sunrise * 1000))} · Sunset ${fmtTime(new Date(WX.sunset * 1000))}` +
+    (WX.stale ? " · (offline, showing last known weather)" : "");
 }
 
 /* ==================================================================== audio */
@@ -159,32 +206,32 @@ const Scene = {
     });
   },
 
-  // Wait ms, re-checking the time of day so the scene follows the clock.
-  async hold(ms, variant) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      await sleep(Math.min(30000, end - Date.now()));
-      const s = timeOfDay().scene;
-      await this.show(variant === "rain" ? `${s}_rain` : s, true);
-    }
-  },
+  raining: false,
 
+  // Every 15 s: follow the sun (day/sunset/night) and the weather (rain or not),
+  // playing the transition clip whenever rain starts or stops.
   async run() {
+    await pollWeather();
+    if (wantRain()) {  // already raining when the page opens: skip the transition
+      this.raining = true;
+      Sound.fadeRain(0.5, 1500);
+    }
     for (;;) {
-      await this.show(timeOfDay().scene, true);
-      await this.hold(rand(90, 360) * 1000, "clear");
-
-      let s = timeOfDay().scene;
-      const into = await this.show(`${s}_to_rain`, false);
-      Sound.fadeRain(0.5, 5000);
-      await this.ended(into, 20000);
-      await this.show(`${s}_rain`, true);
-      await this.hold(rand(60, 300) * 1000, "rain");
-
-      s = timeOfDay().scene;
-      const out = await this.show(`rain_to_${s}`, false);
-      Sound.fadeRain(0, 5000);
-      await this.ended(out, 20000);
+      const s = timeOfDay().scene;
+      const want = wantRain();
+      if (want && !this.raining) {
+        const v = await this.show(`${s}_to_rain`, false);
+        Sound.fadeRain(0.5, 5000);
+        await this.ended(v, 20000);
+        this.raining = true;
+      } else if (!want && this.raining) {
+        const v = await this.show(`rain_to_${s}`, false);
+        Sound.fadeRain(0, 5000);
+        await this.ended(v, 20000);
+        this.raining = false;
+      }
+      await this.show(this.raining ? `${s}_rain` : s, true);
+      await sleep(15000);
     }
   },
 };
@@ -231,7 +278,7 @@ async function act(path, body, method = "POST") {
 
 function renderTasks() {
   const tasks = S.tasks;
-  const key = JSON.stringify(tasks) + S.sync;
+  const key = JSON.stringify(tasks) + S.sync + S.current_task_id + Math.floor(Date.now() / 60000);
   if (key === lastTasksKey) return;
   lastTasksKey = key;
 
@@ -251,9 +298,28 @@ function renderTasks() {
   list.replaceChildren(...[...open, ...done].map(taskRow));
 }
 
+// "6 – 7 PM" for study blocks, "Due tomorrow" for Google tasks.
+function taskMeta(t) {
+  if (t.source?.start) {
+    const s = new Date(t.source.start), e = new Date(t.source.end), now = new Date();
+    const range = `${fmtTime(s)} – ${fmtTime(e)}`;
+    if (s <= now && now < e) return { text: "Now · " + range, cls: "now" };
+    return { text: range, cls: e <= now ? "late" : "" };
+  }
+  if (t.due) {
+    const today = new Date().toLocaleDateString("en-CA");
+    const tmr = new Date(Date.now() + 864e5).toLocaleDateString("en-CA");
+    if (t.due < today) return { text: "Overdue", cls: "late" };
+    if (t.due === today) return { text: "Due today", cls: "" };
+    if (t.due === tmr) return { text: "Due tomorrow", cls: "" };
+    return { text: "Due " + new Date(t.due + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }), cls: "" };
+  }
+  return null;
+}
+
 function taskRow(t) {
   const li = document.createElement("li");
-  li.className = "task" + (t.done ? " done" : "");
+  li.className = "task" + (t.done ? " done" : "") + (t.id === S.current_task_id ? " current" : "");
   li.tabIndex = 0;
   li.setAttribute("role", "checkbox");
   li.setAttribute("aria-checked", String(t.done));
@@ -268,6 +334,14 @@ function taskRow(t) {
   title.className = "task-title";
   title.textContent = t.title;
   body.append(title);
+
+  const meta = taskMeta(t);
+  if (meta && !t.done) {
+    const sub = document.createElement("div");
+    sub.className = "task-sub" + (meta.cls ? " " + meta.cls : "");
+    sub.textContent = meta.text;
+    body.append(sub);
+  }
 
   if (t.google && t.sync === "error") {
     const sub = document.createElement("div");
@@ -287,14 +361,24 @@ function taskRow(t) {
       : `Linked to Google Tasks${t.google.list_title ? " · " + t.google.list_title : ""}`;
     side.append(m);
   }
+  const actions = document.createElement("div");
+  actions.className = "task-actions";
+  if (!t.done) {
+    const pin = document.createElement("button");
+    pin.className = "icon-btn pin";
+    pin.title = "Make this the current task";
+    pin.innerHTML = ICONS.target;
+    pin.addEventListener("click", (e) => { e.stopPropagation(); act("/api/current", { task_id: t.id }); });
+    actions.append(pin);
+  }
   const rm = document.createElement("button");
   rm.className = "icon-btn remove";
   rm.title = t.google ? "Remove from dashboard (stays in Google Tasks)" : "Remove";
   rm.innerHTML = ICONS.x;
   rm.addEventListener("click", (e) => { e.stopPropagation(); act(`/api/tasks/${t.id}`, {}, "DELETE"); });
-  side.append(rm);
+  actions.append(rm);
 
-  li.append(check, body, side);
+  li.append(check, body, side, actions);
   const toggle = () => {
     t.done = !t.done;           // optimistic
     li.classList.toggle("done", t.done);
@@ -395,8 +479,221 @@ function renderClock() {
   $("date").textContent = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 }
 
+/* ============================================================ current task */
+
+let completing = null;
+
+function renderCurrent() {
+  const el = $("current");
+  if (completing) return;  // let the check animation finish
+  const t = S.tasks.find((x) => x.id === S.current_task_id);
+  el.hidden = !t;
+  if (!t) return;
+  el.dataset.id = t.id;
+  $("currentTitle").textContent = t.title;
+  $("currentTitle").title = t.title;
+  $("currentLink").hidden = !t.google;
+  $("currentLink").className = "link-mark " + (t.sync || "ok");
+}
+
+$("currentCheck").addEventListener("click", () => {
+  const id = $("current").dataset.id;
+  if (!id || completing) return;
+  completing = id;
+  $("current").classList.add("completing");
+  setTimeout(async () => {
+    await act(`/api/tasks/${id}/done`, { done: true });
+    completing = null;
+    $("current").classList.remove("completing");
+    renderCurrent();
+  }, 450);
+});
+
+/* ================================================================ calendar */
+
+let CAL = null;
+
+async function pollCal(force) {
+  try {
+    CAL = await api("/api/calendar" + (force ? "?refresh=1" : ""));
+  } catch (e) {
+    // 404 = the page is newer than the running server.py
+    CAL = { status: String(e.message).endsWith("404") ? "outdated" : "error", events: [] };
+  }
+  renderCal();
+}
+
+const hoursOf = (d) => d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+
+function fmtTime(d) {
+  const h = d.getHours() % 12 || 12, m = d.getMinutes(), ap = d.getHours() < 12 ? "AM" : "PM";
+  return m ? `${h}:${String(m).padStart(2, "0")} ${ap}` : `${h} ${ap}`;
+}
+function fmtHour(h) {
+  const hh = h % 24, ap = hh < 12 ? "AM" : "PM";
+  return `${hh % 12 || 12} ${ap}`;
+}
+function fmtIn(mins) {
+  if (mins < 60) return `in ${Math.max(1, Math.round(mins))} min`;
+  const h = Math.floor(mins / 60), m = Math.round(mins % 60);
+  return m ? `in ${h}h ${m}m` : `in ${h}h`;
+}
+
+// Greedy lane assignment so overlapping events sit side by side.
+function layoutLanes(evs) {
+  const out = [];
+  let cluster = [], clusterEnd = -1;
+  const flush = () => {
+    const lanes = [];
+    for (const e of cluster) {
+      let i = lanes.findIndex((end) => end <= e.sh);
+      if (i === -1) { i = lanes.length; lanes.push(0); }
+      lanes[i] = e.eh;
+      e.lane = i;
+    }
+    cluster.forEach((e) => (e.lanes = lanes.length));
+    out.push(...cluster);
+    cluster = [];
+  };
+  for (const e of evs) {
+    if (cluster.length && e.sh >= clusterEnd) flush();
+    cluster.push(e);
+    clusterEnd = Math.max(clusterEnd, e.eh);
+  }
+  if (cluster.length) flush();
+  return out;
+}
+
+function renderCal() {
+  const now = new Date();
+  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart); dayEnd.setDate(dayEnd.getDate() + 1);
+  const events = CAL?.events || [];
+
+  const timed = events.filter((e) => !e.all_day).map((e) => {
+    const s = new Date(Math.max(new Date(e.start), dayStart));
+    const en = new Date(Math.min(new Date(e.end), dayEnd));
+    return { ...e, s, en, sh: hoursOf(s), eh: en >= dayEnd ? 24 : hoursOf(en) };
+  }).filter((e) => e.eh > e.sh).sort((a, b) => a.sh - b.sh || b.eh - a.eh);
+
+  const nowH = hoursOf(now);
+  let startH = 7, endH = 22;
+  for (const e of timed) { startH = Math.min(startH, Math.floor(e.sh)); endH = Math.max(endH, Math.ceil(e.eh)); }
+  startH = Math.min(startH, Math.floor(nowH));
+  endH = Math.min(24, Math.max(endH, Math.ceil(nowH + 0.01)));
+
+  // header: day progress + events done
+  const pct = Math.max(0, Math.min(1, (nowH - startH) / (endH - startH)));
+  $("dayBar").style.width = `${pct * 100}%`;
+  $("dayPct").textContent = `${Math.round(pct * 100)}% of day`;
+  const done = timed.filter((e) => e.en <= now).length;
+  $("calSummary").textContent = timed.length ? `${done} of ${timed.length} done` : "";
+
+  // now / next line
+  const nowEl = $("calNow");
+  const status = CAL?.status;
+  nowEl.className = "cal-now";
+  if (status && status !== "ok") {
+    nowEl.classList.add("msg");
+    nowEl.textContent = {
+      off: "Connect Google to see today's events: run setup_google.py.",
+      scope: "Calendar access needed: run setup_google.py again to allow it.",
+      signin: "Google sign-in expired: run setup_google.py.",
+      error: "Couldn't load your calendar. Retrying shortly.",
+      outdated: "The dashboard server is out of date. Restart server.py (or start.bat).",
+    }[status] || "";
+  } else if (CAL) {
+    const current = timed.filter((e) => e.s <= now && now < e.en);
+    const next = timed.find((e) => e.s > now);
+    const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    if (current.length) {
+      const c = current[current.length - 1];
+      nowEl.innerHTML = `<span class="tag">Now</span><b>${esc(c.title)}</b> · until ${fmtTime(c.en)}`;
+    } else if (next) {
+      nowEl.innerHTML = `<span class="tag next">Next</span><b>${esc(next.title)}</b> · ${fmtIn((next.s - now) / 60000)}`;
+    } else {
+      nowEl.classList.add("msg");
+      nowEl.textContent = timed.length ? "Nothing else scheduled today." : "Nothing scheduled today.";
+    }
+  } else {
+    nowEl.textContent = "";
+  }
+
+  // all-day chips
+  $("allDay").replaceChildren(...events.filter((e) => e.all_day).map((e) => {
+    const d = document.createElement("div");
+    d.style.setProperty("--c", e.color);
+    d.textContent = e.title;
+    d.title = `${e.title} · ${e.calendar}`;
+    return d;
+  }));
+
+  // timeline
+  const tl = $("timeline");
+  const avail = tl.clientHeight || 600;
+  const pph = Math.max(30, (avail - 18) / (endH - startH));
+  const y = (h) => (h - startH) * pph + 10;
+  const inner = document.createElement("div");
+  inner.className = "timeline-inner";
+  inner.style.height = `${y(endH) + 8}px`;
+
+  const past = document.createElement("div");
+  past.className = "past";
+  past.style.height = `${y(nowH)}px`;
+  const rail = document.createElement("div");
+  rail.className = "rail";
+  rail.style.top = `${y(startH)}px`;
+  rail.style.height = `${y(nowH) - y(startH)}px`;
+  inner.append(past, rail);
+
+  for (let h = startH; h <= endH; h++) {
+    const line = document.createElement("div");
+    line.className = "hour";
+    line.style.top = `${y(h)}px`;
+    line.innerHTML = `<span>${fmtHour(h)}</span>`;
+    inner.append(line);
+  }
+
+  const left = 60, right = 10, width = tl.clientWidth - left - right;
+  for (const e of layoutLanes(timed)) {
+    const el = document.createElement("div");
+    const top = y(e.sh), h = Math.max(18, (e.eh - e.sh) * pph - 2);
+    el.className = "event" + (e.en <= now ? " past-ev" : e.s <= now ? " now-ev" : "");
+    el.style.setProperty("--c", e.color);
+    el.style.top = `${top}px`;
+    el.style.height = `${h}px`;
+    el.style.left = `${left + (width / e.lanes) * e.lane}px`;
+    el.style.width = `${width / e.lanes - 2}px`;
+    el.title = `${e.title}\n${fmtTime(e.s)} – ${fmtTime(e.en)}${e.location ? "\n" + e.location : ""}\n${e.calendar}`;
+    const t = document.createElement("div");
+    t.className = "t";
+    t.textContent = e.title;
+    el.append(t);
+    if (h >= 34) {
+      const w = document.createElement("div");
+      w.className = "w";
+      w.textContent = `${fmtTime(e.s)} – ${fmtTime(e.en)}`;
+      el.append(w);
+    }
+    inner.append(el);
+  }
+
+  const nl = document.createElement("div");
+  nl.className = "now-line";
+  nl.style.top = `${y(nowH)}px`;
+  inner.append(nl);
+
+  const keepScroll = tl.scrollTop;
+  tl.replaceChildren(inner);
+  if (inner.offsetHeight > tl.clientHeight) {
+    tl.scrollTop = renderCal.scrolled ? keepScroll : Math.max(0, y(nowH) - tl.clientHeight / 3);
+    renderCal.scrolled = true;
+  }
+}
+
 function render() {
   if (!S) return;
+  renderCurrent();
   renderTasks();
   renderTimer();
   renderStopwatch();
@@ -419,6 +716,12 @@ function setPanel(hidden) {
   $("panelBtn").title = hidden ? "Show tasks (H)" : "Hide tasks (H)";
   prefs.set("panelHidden", hidden);
 }
+function setCal(hidden) {
+  document.body.classList.toggle("cal-hidden", hidden);
+  $("calBtn").classList.toggle("on", !hidden);
+  $("calBtn").title = hidden ? "Show calendar (C)" : "Hide calendar (C)";
+  prefs.set("calHidden", hidden);
+}
 function toggleFullscreen() {
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
 }
@@ -430,6 +733,7 @@ function toggleHelp(force) {
 $("soundBtn").addEventListener("click", () => Sound.toggle());
 $("dimBtn").addEventListener("click", cycleDim);
 $("panelBtn").addEventListener("click", () => setPanel(!document.body.classList.contains("panel-hidden")));
+$("calBtn").addEventListener("click", () => setCal(!document.body.classList.contains("cal-hidden")));
 $("fsBtn").addEventListener("click", toggleFullscreen);
 $("helpBtn").addEventListener("click", (e) => { e.stopPropagation(); toggleHelp(); });
 document.addEventListener("click", (e) => { if (!$("shortcuts").contains(e.target)) toggleHelp(false); });
@@ -444,6 +748,7 @@ document.addEventListener("keydown", (e) => {
     r: () => $("timerReset").click(),
     s: () => $("swToggle").click(),
     h: () => $("panelBtn").click(),
+    c: () => $("calBtn").click(),
     d: cycleDim,
     m: () => Sound.toggle(),
     f: toggleFullscreen,
@@ -465,6 +770,13 @@ function wake() {
 /* ==================================================================== boot */
 
 setPanel(prefs.get("panelHidden", false));
+setCal(prefs.get("calHidden", false));
+renderCal();
+pollCal();
+setInterval(pollCal, 60000);
+setInterval(renderCal, 30000);
+let resizeT;
+window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(renderCal, 150); });
 applyDim();
 renderSoundBtn();
 renderClock();
@@ -474,3 +786,4 @@ poll();
 setInterval(poll, 1500);
 setInterval(() => { renderClock(); if (S) { renderTimer(); renderStopwatch(); } }, 500);
 Scene.run();
+setInterval(pollWeather, 5 * 60000);  // server caches for 10 min

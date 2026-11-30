@@ -54,7 +54,43 @@ def empty_state() -> dict:
         "timer": {"label": "", "minutes": 25, "ends_at": None, "remaining": None},
         # Stopwatch. elapsed = banked seconds; started_at = epoch while running.
         "stopwatch": {"started_at": None, "elapsed": 0},
+        # Pinned "current task". If unset or already done, the first open task is current.
+        "current_task_id": None,
+        # auto-added items the user removed: {auto_key: date}, so they stay gone
+        "dismissed": {},
     }
+
+
+def current_task(state: dict) -> dict | None:
+    """Pinned task if still open; else the study block happening now; else the first open task."""
+    pinned = find_task(state, state.get("current_task_id") or "")
+    if pinned and not pinned["done"]:
+        return pinned
+    open_tasks = [t for t in state["tasks"] if not t["done"]]
+    now = datetime.now(timezone.utc)
+    for t in open_tasks:
+        src = t.get("source") or {}
+        try:
+            if datetime.fromisoformat(src["start"]) <= now < datetime.fromisoformat(src["end"]):
+                return t
+        except (KeyError, TypeError, ValueError):
+            continue
+    return open_tasks[0] if open_tasks else None
+
+
+def remove_tasks(state: dict, predicate) -> int:
+    """Remove matching tasks; auto-added ones are remembered so autofill won't re-add them."""
+    keep, removed = [], 0
+    today = datetime.now().astimezone().date().isoformat()
+    for t in state["tasks"]:
+        if predicate(t):
+            removed += 1
+            if t.get("auto_key"):
+                state.setdefault("dismissed", {})[t["auto_key"]] = today
+        else:
+            keep.append(t)
+    state["tasks"] = keep
+    return removed
 
 
 # ------------------------------------------------------------ timer/stopwatch

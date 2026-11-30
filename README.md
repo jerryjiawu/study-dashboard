@@ -2,7 +2,8 @@
 
 A calm study page that runs in your browser. It has the adaptive Minecraft
 scenery (day, sunset, night and passing rain, with ambient sound), a clock, a
-task list, a focus timer and a stopwatch, all on translucent acrylic panels.
+task list, a "current task" card, today's Google Calendar, a focus timer and a
+stopwatch, all on translucent acrylic panels.
 
 An MCP server lets your AI assistant manage the tasks and **link them to real
 Google Tasks**. Checking off a linked task on the dashboard completes it in
@@ -13,7 +14,7 @@ Calendar) checks it off on the dashboard within about 45 seconds.
 server.py        local web server (http://127.0.0.1:8765) + Google sync
 web/             the UI (index.html, style.css, app.js)
 mcp_server.py    MCP server your AI talks to (stdio)
-gtasks.py        Google Tasks API + two-way sync
+gtasks.py        Google Tasks + Calendar APIs, two-way task sync
 store.py         shared state used by the site and the MCP server
 setup_google.py  one-time Google sign-in
 legacy/          the original pygame wallpaper
@@ -41,10 +42,11 @@ For a window without browser bars, use Edge's app mode:
 | Key | Action |
 | --- | --- |
 | N | add a task |
-| click | check or un-check a task (hover to remove it) |
+| click | check or un-check a task (hover to pin it as current or remove it) |
 | Space / R | start or pause the focus timer / reset it |
 | S | start or pause the stopwatch (shows hours and minutes) |
 | H | hide or show the task panel |
+| C | hide or show the calendar |
 | D | dim the background (3 levels) |
 | M | mute or unmute |
 | F | fullscreen |
@@ -53,15 +55,64 @@ For a window without browser bars, use Edge's app mode:
 Click below the date to type what you're studying. The dock and the cursor
 fade after a few seconds without mouse movement.
 
-## 3. Connect Google Tasks (one time)
+**Today's tasks fill in automatically.** At startup, every 5 minutes and at
+midnight, the panel adds:
+- today's calendar events titled `Study: ...`, in time order;
+- open Google Tasks due today or tomorrow, plus overdue ones, from all lists.
+
+A study block that matches a Google task (same course code and a shared
+keyword, e.g. "Study: PHYS: reading quiz" and "PHYS 157 - Reading Quiz") becomes
+a single item linked to it, so checking it off completes the Google task.
+Anything you remove stays removed. Finished items clear the next day; unfinished
+ones carry over. Your AI can trigger a refill with `refresh_today`.
+
+**Real weather.** The scenery follows University Hill's actual weather and sun,
+using Open-Meteo (free, no account; only the coordinates are sent). Rain
+starts and stops with real rain or drizzle. The sunset clip plays around the
+real sunrise and sunset, and night begins 30 minutes after sunset. Weather is
+checked every 10 minutes. Offline, it falls back to random showers and fixed
+hours. Set `STUDY_DASHBOARD_LAT`, `STUDY_DASHBOARD_LON` and
+`STUDY_DASHBOARD_PLACE` to use another location.
+
+**Current task.** The card under the clock shows the task you pinned (hover a
+task, then click the target icon). Otherwise it shows the study block happening
+now, or failing that, the first unchecked task. Check it off
+there and the next task takes its place. Linked tasks are completed in Google
+too.
+
+**Calendar.** The right panel shows today's events from every calendar that is
+visible in Google Calendar (declined events are skipped). It includes a "now"
+line, a bar showing how far through the day you are, how many events are done,
+and what's happening now or next. It refreshes every minute.
+
+## 3. Connect Google (one time)
+
+**Reuse the UBC MCP's Google client.** It's already imported. To import it
+again, run:
+
+```
+python setup_google.py --from "C:\Users\itsro\OneDrive\Documents\UBC MCP"
+python setup_google.py            # sign in once to allow Tasks + Calendar
+python setup_google.py --status   # check what's connected
+```
+
+That client's Google Cloud project must also have the **Google Calendar API**
+enabled.
+
+**Or create your own client:**
 
 1. Open <https://console.cloud.google.com/>, create a project.
-2. **APIs & Services → Library**: enable **Google Tasks API**.
+2. **APIs & Services → Library**: enable **Google Tasks API** and
+   **Google Calendar API**.
 3. **OAuth consent screen**: choose *External*, fill in the app name, and add
    your own Google account under **Test users**.
 4. **Credentials → Create credentials → OAuth client ID → Desktop app**.
    Download the JSON and save it as `credentials.json` in this folder.
-5. Run `python setup_google.py` and approve access in the browser.
+5. Run `python setup_google.py` and approve access in the browser. The
+   dashboard asks for Tasks (read and write) and Calendar (read-only).
+
+If you connected before the calendar was added, run `setup_google.py` once more
+to grant calendar access. Tasks keep working in the meantime.
 
 The token is stored in `%LOCALAPPDATA%\StudyDashboard\token.json`, outside
 OneDrive.
@@ -113,6 +164,8 @@ Changes your AI makes appear on the open page within about 2 seconds. Try:
 | `rename_task`, `remove_task`, `clear_completed`, `reorder_tasks` | Tidy up (never deletes Google tasks) |
 | `google_status`, `google_list_tasklists`, `google_list_tasks` | Browse Google Tasks |
 | `sync_now` | Force a push and pull |
+| `set_current_task` | Pin the task shown under the clock |
+| `get_today_schedule` | Today's calendar events |
 | `set_focus`, `start_timer`, `stop_timer`, `stopwatch` | Focus note, timer, stopwatch |
 
 ## Where data lives

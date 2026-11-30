@@ -43,6 +43,8 @@ def _public(t: dict) -> dict:
         ),
         "sync": t.get("sync", "ok") if g else None,
         "sync_error": t.get("sync_error") if g else None,
+        "scheduled": t.get("source"),  # calendar study block it came from, if any
+        "due": t.get("due"),
     }
 
 
@@ -175,6 +177,27 @@ def complete_task(task_id: str, done: bool = True) -> dict:
 
 
 @mcp.tool()
+def set_current_task(task_id: str | None = None) -> dict:
+    """Pin the task shown as "Current task" under the dashboard clock.
+
+    Pass None to unpin (the first open task is then shown). When the pinned task
+    is completed, the dashboard moves on to the next open task automatically.
+    """
+    with store.transaction() as st:
+        if task_id and store.find_task(st, task_id) is None:
+            raise ValueError(f"No dashboard task with id {task_id}")
+        st["current_task_id"] = task_id
+        cur = store.current_task(st)
+        return {"current_task": _public(cur) if cur else None}
+
+
+@mcp.tool()
+def get_today_schedule() -> dict:
+    """Today's Google Calendar events, as shown in the dashboard's day view."""
+    return {"events": gtasks.calendar_day()}
+
+
+@mcp.tool()
 def rename_task(task_id: str, title: str) -> dict:
     """Change a dashboard task's title (does not rename the Google task)."""
     with store.transaction() as st:
@@ -190,7 +213,7 @@ def remove_task(task_id: str) -> str:
     """Remove a task from the dashboard. A linked Google Task is NOT deleted."""
     with store.transaction() as st:
         before = len(st["tasks"])
-        st["tasks"] = [t for t in st["tasks"] if t["id"] != task_id]
+        store.remove_tasks(st, lambda t: t["id"] == task_id)
         if len(st["tasks"]) == before:
             raise ValueError(f"No dashboard task with id {task_id}")
     return "removed"
@@ -201,7 +224,7 @@ def clear_completed() -> str:
     """Remove all completed tasks from the dashboard (Google Tasks are untouched)."""
     with store.transaction() as st:
         before = len(st["tasks"])
-        st["tasks"] = [t for t in st["tasks"] if not t["done"]]
+        store.remove_tasks(st, lambda t: t["done"])
         n = before - len(st["tasks"])
     return f"cleared {n} task(s)"
 
@@ -281,6 +304,19 @@ def sync_now() -> dict:
     return {"pushed": pushed, "pulled_changes": pulled}
 
 
+@mcp.tool()
+def refresh_today() -> dict:
+    """Re-fill the dashboard with today's work now (the dashboard also does this every 5 min).
+
+    Adds today's "Study: ..." calendar blocks (in time order) and open Google Tasks due
+    today/tomorrow/overdue. A block matching a Google task (same course code + shared
+    keyword) is linked to it, so checking it off completes the Google task. Items the
+    user removed are not re-added. Call this after creating new Study blocks.
+    """
+    added = gtasks.autofill_today()
+    return {"added": added, "tasks": [_public(t) for t in store.load()["tasks"]]}
+
+
 # --------------------------------------------------------------- focus / timer
 
 @mcp.tool()
@@ -324,8 +360,10 @@ def get_dashboard_state() -> dict:
     if timer.get("ends_at"):
         timer["seconds_left"] = max(0, int(timer["ends_at"] - time.time()))
     sw = st["stopwatch"]
+    cur = store.current_task(st)
     return {
         "focus": st["focus"],
+        "current_task": _public(cur) if cur else None,
         "timer": timer,
         "stopwatch": {"running": bool(sw.get("started_at")), "minutes": int(store.stopwatch_elapsed(sw) // 60)},
         "tasks": [_public(t) for t in st["tasks"]],
