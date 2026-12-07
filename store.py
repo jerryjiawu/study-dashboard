@@ -58,6 +58,8 @@ def empty_state() -> dict:
         "current_task_id": None,
         # auto-added items the user removed: {auto_key: date}, so they stay gone
         "dismissed": {},
+        # exam checklist ticks: {checkbox key: true}
+        "checklist": {},
     }
 
 

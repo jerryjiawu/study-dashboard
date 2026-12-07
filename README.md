@@ -36,8 +36,10 @@ This opens <http://127.0.0.1:8765>. Press **F** for fullscreen. Sound starts
 after your first click, because browsers block audio that plays on its own.
 The server only accepts connections from this computer.
 
-For a window without browser bars, use Edge's app mode:
-`msedge --app=http://127.0.0.1:8765`
+**Desktop app.** Open **Study Dashboard** from the Start menu or desktop. It
+uses the running server, or starts one. To pin it, right-click its taskbar icon
+and choose **Pin to taskbar**. `python desktop/build.py` rebuilds it (needed only
+if `desktop/` changes or this folder moves).
 
 | Key | Action |
 | --- | --- |
@@ -47,7 +49,9 @@ For a window without browser bars, use Edge's app mode:
 | S | start or pause the stopwatch (shows hours and minutes) |
 | H | hide or show the task panel |
 | C | hide or show the calendar |
+| E | show or hide the exam checklist |
 | D | dim the background (3 levels) |
+| V | sound volumes (rainforest, wind, rain and music; saved) |
 | M | mute or unmute |
 | F | fullscreen |
 | ? | show shortcuts |
@@ -73,6 +77,27 @@ real sunrise and sunset, and night begins 30 minutes after sunset. Weather is
 checked every 10 minutes. Offline, it falls back to random showers and fixed
 hours. Set `STUDY_DASHBOARD_LAT`, `STUDY_DASHBOARD_LON` and
 `STUDY_DASHBOARD_PLACE` to use another location.
+
+**Daily quote.** An encouraging quote sits under the clock. It comes from
+ZenQuotes' quote of the day (free, no account) and changes once a day. The
+server fetches it at most once per day and caches it in `quote.json`. Offline,
+it shows one of a few built-in quotes.
+
+**Exam checklist.** Press **E** (or the checklist button in the dock) to swap
+the panels for your exam checklist, over the same live scenery with the dock
+still there; **E** or **Esc** goes back, and **H** hides finished items. It
+remembers whether it was open. <http://127.0.0.1:8765/checklist> shows it as a
+page on its own. It reads
+any `*checklist*.html` file in this folder (the newest one) and shows:
+- a card per exam with a countdown and how much you've done;
+- each course's items with its study links;
+- dated deadlines, which turn amber when they're close and red when they're
+  overdue.
+
+Ticks are saved in `state.json`, so they stay put across browsers and windows.
+PDFs and pages under Documents open in a new tab (`#page=` links jump to the
+page); Word files and folders open with Windows. Edit or replace the HTML file
+and the window picks up the change within 15 seconds.
 
 **Current task.** The card under the clock shows the task you pinned (hover a
 task, then click the target icon). Otherwise it shows the study block happening
@@ -125,7 +150,18 @@ A small link icon marks tasks linked to Google. Grey means synced, amber means
 waiting to sync, red means an error (hover for details). Failed syncs are
 retried every minute.
 
+## Autostart (MCP Mommy)
+
+`UBC MCP\mcp_manager.py` (MCP Mommy) manages the dashboard as the
+`study-dashboard` service. It runs `server.py --no-browser` with the UBC venv
+when you log in. MCP Mommy's page at <http://127.0.0.1:5055> shows its logs
+and lets you start, stop or restart it. Open the dashboard at
+<http://127.0.0.1:8765>.
+
 ## 4. Hook up your AI
+
+**Hermes** has `study-dashboard` registered in
+`%LOCALAPPDATA%\hermes\config.yaml` under `mcp_servers`, using the UBC venv.
 
 **Claude Code**: `.mcp.json` in this folder registers the server for sessions
 started here. To make it available everywhere:

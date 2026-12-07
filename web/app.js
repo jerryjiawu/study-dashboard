@@ -85,14 +85,34 @@ function renderWeather() {
     (WX.stale ? " · (offline, showing last known weather)" : "");
 }
 
+/* ==================================================================== quote */
+
+// One quote a day. The server caches it by date; poll hourly so it rolls over after midnight.
+let quoteDate = null;
+async function pollQuote() {
+  try {
+    const q = await api("/api/quote");
+    if (!q.text || (q.date === quoteDate && q.source !== "builtin")) return;
+    quoteDate = q.source === "builtin" ? null : q.date;  // keep retrying until the real one arrives
+    $("quoteText").textContent = q.text;
+    $("quoteAuthor").textContent = q.author && q.author !== "Unknown" ? q.author : "";
+    $("quote").hidden = false;
+  } catch {}
+}
+
 /* ==================================================================== audio */
 
+// Saved volume (0 to 1) of each sound.
+const VOL_DEFAULTS = { rainforest: 0.25, wind: 0.25, rain: 0.5, music: 0.12 };
+
 const Sound = {
+  vol: { ...VOL_DEFAULTS, ...prefs.get("volumes", {}) },
   unlocked: false,
   muted: prefs.get("muted", false),
-  rainLevel: 0,
+  rainLevel: 0,  // 0 = dry, 1 = raining; scaled by vol.rain
   music: new Audio(),
-  ambient: ["rainforest.mp3", "wind.mp3"].map((f) => Object.assign(new Audio("/media/sounds/" + f), { loop: true })),
+  rainforest: Object.assign(new Audio("/media/sounds/rainforest.mp3"), { loop: true }),
+  wind: Object.assign(new Audio("/media/sounds/wind.mp3"), { loop: true }),
   rain: Object.assign(new Audio("/media/sounds/rain.wav"), { loop: true }),
   playlist: Array.from({ length: 7 }, (_, i) => `/media/sounds/track${i + 1}.mp3`).sort(() => Math.random() - 0.5),
   track: 0,
@@ -112,12 +132,12 @@ const Sound = {
     window.addEventListener("keydown", unlock, { once: false, capture: true });
   },
   startAll() {
-    this.ambient.forEach((a) => a.play().catch(() => {}));
+    [this.rainforest, this.wind].forEach((a) => a.play().catch(() => {}));
     if (this.rainLevel > 0) this.rain.play().catch(() => {});
     if (!this.music.src) this.nextTrack(); else this.music.play().catch(() => {});
   },
   stopAll() {
-    [...this.ambient, this.rain, this.music].forEach((a) => a.pause());
+    [this.rainforest, this.wind, this.rain, this.music].forEach((a) => a.pause());
   },
   nextTrack() {
     this.music.src = this.playlist[this.track];
@@ -126,9 +146,20 @@ const Sound = {
   },
   apply() {
     const m = this.muted ? 0 : 1;
-    this.ambient.forEach((a) => (a.volume = 0.25 * m));
-    this.music.volume = 0.12 * m;
-    this.rain.volume = Math.min(1, this.rainLevel * m);
+    for (const k of ["rainforest", "wind", "music"]) this[k].volume = this.vol[k] * m;
+    this.rain.volume = this.vol.rain * this.rainLevel * m;
+  },
+  setVolume(k, v) {
+    this.vol[k] = v;
+    prefs.set("volumes", this.vol);
+    if (this.muted) this.toggle();  // moving a slider means you want to hear it
+    this.apply();
+  },
+  resetVolumes() {
+    Object.assign(this.vol, VOL_DEFAULTS);
+    prefs.set("volumes", this.vol);
+    this.apply();
+    renderMixer();
   },
   toggle() {
     this.muted = !this.muted;
@@ -167,7 +198,26 @@ function renderSoundBtn() {
   const b = $("soundBtn");
   const off = Sound.muted || !Sound.unlocked;
   b.innerHTML = off ? ICONS.soundOff : ICONS.soundOn;
-  b.title = !Sound.unlocked && !Sound.muted ? "Sound starts after your first click" : "Sound (M)";
+  b.title = !Sound.unlocked && !Sound.muted ? "Sound starts after your first click" : "Sound volumes (V)";
+  $("muteBtn").textContent = Sound.muted ? "Unmute" : "Mute";
+  $("mixer").classList.toggle("muted", Sound.muted);
+}
+
+const sliders = [...document.querySelectorAll("#mixer input[type=range]")];
+function renderMixer() {
+  for (const el of sliders) {
+    el.value = Math.round(Sound.vol[el.dataset.sound] * 100);
+    showVolume(el);
+  }
+}
+function showVolume(el) {
+  el.style.setProperty("--fill", el.value + "%");
+  el.nextElementSibling.textContent = el.value + "%";
+}
+function toggleMixer(force) {
+  const el = $("mixer");
+  el.hidden = force !== undefined ? !force : !el.hidden;
+  if (!el.hidden) toggleHelp(false);
 }
 
 /* =================================================================== scene */
@@ -214,14 +264,14 @@ const Scene = {
     await pollWeather();
     if (wantRain()) {  // already raining when the page opens: skip the transition
       this.raining = true;
-      Sound.fadeRain(0.5, 1500);
+      Sound.fadeRain(1, 1500);
     }
     for (;;) {
       const s = timeOfDay().scene;
       const want = wantRain();
       if (want && !this.raining) {
         const v = await this.show(`${s}_to_rain`, false);
-        Sound.fadeRain(0.5, 5000);
+        Sound.fadeRain(1, 5000);
         await this.ended(v, 20000);
         this.raining = true;
       } else if (!want && this.raining) {
@@ -723,25 +773,46 @@ function setCal(hidden) {
   prefs.set("calHidden", hidden);
 }
 function toggleFullscreen() {
+  if (window.pywebview?.api) return window.pywebview.api.toggle_fullscreen();  // desktop app
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
 }
 function toggleHelp(force) {
   const el = $("shortcuts");
   el.hidden = force !== undefined ? !force : !el.hidden;
+  if (!el.hidden) toggleMixer(false);
 }
 
-$("soundBtn").addEventListener("click", () => Sound.toggle());
+$("soundBtn").addEventListener("click", () => toggleMixer());
+$("muteBtn").addEventListener("click", () => Sound.toggle());
+$("volReset").addEventListener("click", () => Sound.resetVolumes());
+sliders.forEach((el) => el.addEventListener("input", () => {
+  Sound.setVolume(el.dataset.sound, el.value / 100);
+  showVolume(el);
+}));
 $("dimBtn").addEventListener("click", cycleDim);
 $("panelBtn").addEventListener("click", () => setPanel(!document.body.classList.contains("panel-hidden")));
 $("calBtn").addEventListener("click", () => setCal(!document.body.classList.contains("cal-hidden")));
 $("fsBtn").addEventListener("click", toggleFullscreen);
+// Exam checklist: a view inside the dashboard (web/checklist.js).
+const openChecklist = () => window.Checklist && window.Checklist.toggle();
+$("examBtn").addEventListener("click", openChecklist);
 $("helpBtn").addEventListener("click", (e) => { e.stopPropagation(); toggleHelp(); });
 document.addEventListener("click", (e) => { if (!$("shortcuts").contains(e.target)) toggleHelp(false); });
+document.addEventListener("pointerdown", (e) => {
+  if (!$("mixer").contains(e.target) && !$("soundBtn").contains(e.target)) toggleMixer(false);
+});
 
 document.addEventListener("keydown", (e) => {
   const tag = (e.target.tagName || "").toLowerCase();
-  if (tag === "input" || tag === "textarea" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((tag === "input" && e.target.type !== "range") || tag === "textarea" || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
+  if (k === "escape" && !$("mixer").hidden) { e.preventDefault(); return toggleMixer(false); }
+  if (window.Checklist && window.Checklist.isOpen()) {
+    // while the checklist is showing, H hides finished items and Esc goes back
+    if (k === "h") { e.preventDefault(); return window.Checklist.hideDone(); }
+    if (k === "escape") { e.preventDefault(); return window.Checklist.close(); }
+    if (k === "n" || k === "c") return;  // those panels are hidden
+  }
   const map = {
     n: () => { setPanel(false); $("addInput").focus(); },
     " ": () => $("timerToggle").click(),
@@ -750,7 +821,9 @@ document.addEventListener("keydown", (e) => {
     h: () => $("panelBtn").click(),
     c: () => $("calBtn").click(),
     d: cycleDim,
+    e: openChecklist,
     m: () => Sound.toggle(),
+    v: () => toggleMixer(),
     f: toggleFullscreen,
     "?": () => toggleHelp(),
     escape: () => toggleHelp(false),
@@ -779,6 +852,7 @@ let resizeT;
 window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(renderCal, 150); });
 applyDim();
 renderSoundBtn();
+renderMixer();
 renderClock();
 Sound.init();
 wake();
@@ -787,3 +861,5 @@ setInterval(poll, 1500);
 setInterval(() => { renderClock(); if (S) { renderTimer(); renderStopwatch(); } }, 500);
 Scene.run();
 setInterval(pollWeather, 5 * 60000);  // server caches for 10 min
+pollQuote();
+setInterval(pollQuote, 60 * 60000);

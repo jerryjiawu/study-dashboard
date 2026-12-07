@@ -1,0 +1,167 @@
+/* Exam checklist window. Builds on style.css (tokens, acrylic, background). */
+
+body.cl { overflow: hidden; }
+.cl .page { z-index: 1; }
+.cl .toast { z-index: 3; top: auto; bottom: var(--gutter); }
+
+/* The top bar stays put and only the list below it scrolls. Nothing may pass
+   behind the bar: stacked backdrop blurs over the video flicker. */
+.page {
+  position: fixed; inset: var(--gutter) 0 0;
+  display: flex; flex-direction: column;
+}
+
+/* Inside the dashboard: the view replaces the panels and stops above the dock. */
+.cl-view .page { z-index: 1; bottom: calc(var(--dock-h) + var(--gutter)); }
+body.cl-open .tasks, body.cl-open .center, body.cl-open .cal { display: none; }
+body.cl-open #examBtn { color: var(--accent); }
+body.cl-open .toast { top: auto; bottom: calc(var(--dock-h) + var(--gutter) + 12px); }
+
+/* ----------------------------------------------------------------- top bar */
+
+.topbar {
+  flex: none;
+  width: calc(100% - 2 * var(--gutter)); max-width: 1240px; margin: 0 auto;
+  display: flex; align-items: center; gap: 28px;
+  padding: 16px 16px 16px 24px;
+  background: var(--acrylic-strong);
+}
+.top-title { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.top-title h1 {
+  margin: 0;
+  font-size: 22px; font-weight: 600; letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.top-title .eyebrow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-progress { width: 220px; flex: none; }
+.top-count { display: flex; align-items: baseline; justify-content: flex-end; gap: 2px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.top-count b { font-size: 20px; font-weight: 600; }
+.top-count span { font-size: 13px; color: var(--text-3); }
+.top-btns { display: flex; align-items: center; gap: 2px; flex: none; }
+.text-btn.on { color: var(--accent); }
+
+.bar { height: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.bar > div { height: 100%; width: 0; background: var(--accent); transition: width 400ms var(--ease); }
+
+/* ------------------------------------------------------------------ layout */
+
+.layout {
+  --side: max(var(--gutter), (100vw - 1240px) / 2);
+  flex: 1; min-height: 0;
+  margin-top: 16px;
+  padding: 0 calc(var(--side) - 12px) 24px var(--side);
+  overflow-y: scroll;
+  display: grid; align-content: start; grid-template-columns: 280px minmax(0, 1fr); gap: 16px;
+  align-items: start;
+}
+.layout::-webkit-scrollbar { width: 12px; }
+.layout::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border: 4px solid transparent; background-clip: content-box; }
+.cl-rail { position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; }
+.sections { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.loading { color: var(--text-2); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5); }
+
+/* exam cards in the rail */
+.exam {
+  display: block; width: 100%;
+  padding: 14px 16px 14px;
+  text-align: left; border: 1px solid var(--stroke); border-top-color: var(--stroke-hi);
+  background: rgba(16, 18, 24, 0.84);
+  transition: background 120ms ease;
+}
+.exam:hover { background: rgba(32, 35, 43, 0.9); }
+.exam-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.exam-name { font-weight: 600; font-size: 15px; }
+.exam-when { font-size: 12px; color: var(--accent); font-weight: 500; white-space: nowrap; }
+.exam-when.soon { color: var(--warn); }
+.exam-sub { margin: 3px 0 10px; font-size: 12px; color: var(--text-3); }
+.exam .bar { height: 2px; }
+.exam-pct { margin-top: 6px; font-size: 11px; color: var(--text-4); font-variant-numeric: tabular-nums; }
+.exam.is-past { opacity: 0.5; }
+.exam.next { border-left: 2px solid var(--accent); }
+
+/* ---------------------------------------------------------------- sections */
+
+/* No blur or grain on anything that scrolls (see .page). */
+.sec-panel {
+  padding: 22px 24px 18px;
+  background: rgba(16, 18, 24, 0.84);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: none;
+}
+.sec-panel::before { display: none; }
+.sec-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.sec-head h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.sec-meta { margin-top: 4px; font-size: 13px; color: var(--accent); font-weight: 500; }
+.sec-count { flex: none; text-align: right; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.sec-count .bar { width: 120px; margin-top: 6px; }
+.sec-note {
+  margin: 14px 0 0; padding: 10px 12px;
+  font-size: 13px; line-height: 1.5; color: var(--text-2);
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 2px solid var(--warn);
+}
+.sec-note a { color: var(--accent); }
+.group { margin-top: 18px; }
+.group-title {
+  display: flex; justify-content: space-between;
+  padding-bottom: 6px; margin-bottom: 2px;
+  border-bottom: 1px solid var(--stroke);
+}
+.group-title .count { font-size: 11px; color: var(--text-4); font-variant-numeric: tabular-nums; }
+
+/* exam table in the intro */
+.exam-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13.5px; }
+.exam-table td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--stroke); color: var(--text-2); }
+.exam-table td:first-child { color: var(--text); font-weight: 500; white-space: nowrap; width: 1%; }
+
+/* ------------------------------------------------------------------- items */
+
+.items { list-style: none; margin: 0; padding: 0; }
+.item {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px;
+  padding: 9px 8px; margin: 0 -8px;
+  cursor: pointer; user-select: none;
+  transition: background 120ms ease;
+}
+.item:hover { background: var(--hover); }
+.item:hover .check { border-color: var(--text); }
+.item.done .check { background: var(--accent); border-color: var(--accent); }
+.item.done .check svg { opacity: 1; transform: none; }
+.item-text { font-size: 14px; line-height: 1.45; transition: color 200ms ease; }
+.item-text b { font-weight: 600; }
+.item.done .item-text { color: var(--text-4); text-decoration: line-through; text-decoration-color: var(--text-4); }
+.item.late:not(.done) .item-text b { color: var(--err); }
+.item.soon:not(.done) .item-text b { color: var(--warn); }
+.res { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.res a {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px;
+  font-size: 11.5px; color: var(--text-2); text-decoration: none;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--stroke);
+  transition: background 120ms ease, color 120ms ease;
+}
+.res a:hover { background: rgba(169, 216, 189, 0.16); color: var(--text); border-color: rgba(169, 216, 189, 0.35); }
+.res a .icon { width: 11px; height: 11px; stroke-width: 2; opacity: 0.7; }
+.item.done .res a { opacity: 0.45; }
+.item.done .res a:hover { opacity: 1; }
+
+body.hide-done .item.done { display: none; }
+body.hide-done .group.all-done { display: none; }
+
+/* ------------------------------------------------------------- small view */
+
+@media (max-width: 900px) {
+  :root { --gutter: 16px; }
+  .layout { grid-template-columns: 1fr; }
+  .cl-view .page { bottom: 0; }
+  body.cl-open .dock { display: none; }
+  .cl-rail { position: static; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .topbar { flex-wrap: wrap; gap: 12px; padding: 14px 12px 14px 16px; }
+  .top-progress { order: 3; width: 100%; }
+  .top-title { flex-basis: 100%; order: -1; }
+  .top-title h1 { white-space: normal; font-size: 19px; }
+  .top-btns { margin-left: auto; }
+  .sec-panel { padding: 18px 16px 14px; }
+  .sec-count .bar { width: 72px; }
+}

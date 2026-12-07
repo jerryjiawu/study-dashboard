@@ -62,7 +62,7 @@ button { cursor: pointer; }
 
 .stage, .scrim, .dim { position: fixed; inset: 0; z-index: 0; }
 .tasks, .cal, .center, .dock { z-index: 1; }
-.shortcuts, .toast { z-index: 2; }
+.shortcuts, .mixer, .toast { z-index: 2; }
 .stage video {
   position: absolute; inset: 0;
   width: 100%; height: 100%;
@@ -119,6 +119,7 @@ button { cursor: pointer; }
   color: var(--text-2);
   transition: background 120ms ease, color 120ms ease;
 }
+.icon-btn svg { pointer-events: none; }  /* icons get swapped mid-click, which would drop the click */
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .icon-btn:active { background: var(--press); }
 .icon-btn.primary { color: var(--text); }
@@ -287,6 +288,24 @@ kbd {
 .wx { margin-top: 6px; font-size: 13.5px; color: rgba(255, 255, 255, 0.66); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
 .wx:empty { display: none; }
 
+.quote { margin: 26px auto 0; max-width: 480px; }
+.quote[hidden] { display: none; }
+.quote blockquote {
+  margin: 0;
+  font-size: 15px; font-weight: 300; font-style: italic; line-height: 1.5;
+  color: rgba(255, 255, 255, 0.78);
+  text-wrap: balance;
+}
+.quote blockquote::before { content: "\201C"; }
+.quote blockquote::after { content: "\201D"; }
+.quote figcaption {
+  margin-top: 6px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+}
+.quote figcaption:empty { display: none; }
+.quote figcaption::before { content: "— "; }
+
 .focus {
   display: block;
   margin: 28px auto 0;
@@ -298,14 +317,15 @@ kbd {
   background: transparent;
   text-align: center;
   font-size: 17px; font-weight: 400;
-  color: var(--text);
-  text-shadow: inherit;
-  transition: border-color 150ms ease, background 150ms ease;
+  /* opaque text + tight shadow: see-through text lets the shadow muddy it */
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: border-color 150ms ease;
 }
-.focus::placeholder { color: transparent; }
-.focus:hover::placeholder, .focus:focus::placeholder { color: var(--text-3); }
-.focus:hover { border-bottom-color: var(--stroke); }
-.focus:focus { border-bottom-color: var(--stroke-hi); background: rgba(0, 0, 0, 0.12); }
+.focus::placeholder { color: #e6e8ec; opacity: 1; }
+.focus:hover { border-bottom-color: rgba(255, 255, 255, 0.5); }
+.focus:focus { border-bottom-color: var(--accent); }
+.focus:focus::placeholder { color: transparent; }
 
 /* ----------------------------------------------------------- current task */
 
@@ -466,7 +486,7 @@ body.idle .dock:hover { opacity: 1; }
 
 /* ------------------------------------------------------- popover + toast */
 
-.shortcuts {
+.shortcuts, .mixer {
   position: fixed;
   bottom: calc(var(--gutter) + 76px);
   left: 50%; transform: translateX(-50%);
@@ -474,6 +494,34 @@ body.idle .dock:hover { opacity: 1; }
   padding: 16px 20px 14px;
   min-width: 280px;
 }
+.mixer { width: 340px; max-width: calc(100vw - 32px); }
+.mixer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.mixer-note { margin: 8px 0 0; font-size: 12px; color: var(--text-3); }
+.vol {
+  display: grid; grid-template-columns: 80px 1fr 40px; align-items: center; gap: 12px;
+  font-size: 13px; color: var(--text-2);
+}
+.vol output { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-3); }
+.vol input {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 32px; margin: 0;
+  background: transparent; cursor: pointer;
+}
+.vol input::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), rgba(255, 255, 255, 0.16) var(--fill, 0%));
+}
+.vol input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px; height: 18px; margin-top: -7.5px;
+  background: #fff;
+}
+.vol input::-moz-range-track { height: 3px; background: rgba(255, 255, 255, 0.16); }
+.vol input::-moz-range-progress { height: 3px; background: var(--accent); }
+.vol input::-moz-range-thumb { width: 10px; height: 18px; border: 0; border-radius: 0; background: #fff; }
+.vol input:focus-visible { outline: 1px solid var(--accent); }
+.mixer.muted .vol { opacity: 0.45; }
+
 .shortcuts dl {
   display: grid; grid-template-columns: auto 1fr;
   gap: 8px 18px; margin: 12px 0 0;
@@ -513,7 +561,7 @@ body.idle .dock:hover { opacity: 1; }
   .dock-sec { justify-content: space-between; padding: 8px 8px 8px 16px; }
   .dock-sec + .dock-sec { border-left: 0; border-top: 1px solid var(--stroke); }
   .dock-sec.controls { justify-content: center; }
-  .shortcuts { bottom: 230px; }
+  .shortcuts, .mixer { bottom: 230px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

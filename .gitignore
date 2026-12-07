@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+
+# personal exam checklists (kept in the project root)
+/*[Cc]hecklist*.html
+
+# Google credentials
+credentials.json
+token.json
+.env

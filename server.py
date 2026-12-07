@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import threading
 import time
 import urllib.parse
@@ -73,6 +74,88 @@ def sound(name):
 @app.get("/favicon.png")
 def favicon():
     return send_from_directory(ROOT, "icon.png")
+
+
+# ------------------------------------------------------------------ checklist
+# The exam checklist is any *checklist*.html in this folder (newest wins). The
+# /checklist page restyles it; ticks are kept in state.json. Its file:/// links
+# point into Documents, which browsers won't open from a web page, so files there
+# are served under /local/ (PDFs, pages, images) or opened with Windows (others).
+
+FILES_ROOT = Path(os.environ.get("STUDY_DASHBOARD_FILES", ROOT.parent)).resolve()
+LOCAL_SERVE = {".pdf", ".html", ".htm", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".txt", ".md", ".css", ".js", ".mp4"}
+OPEN_OK = {".pdf", ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".csv", ".txt", ".md", ".png", ".jpg",
+           ".jpeg", ".gif", ".html", ".htm", ".ipynb", ".c", ".h", ".ino", ".zip", ".mp4"}
+
+
+def checklist_file() -> Path | None:
+    found = [p for p in ROOT.glob("*.html") if "checklist" in p.name.lower()]
+    return max(found, key=lambda p: p.stat().st_mtime) if found else None
+
+
+def local_path(rel: str) -> Path:
+    p = (FILES_ROOT / rel).resolve()
+    if p != FILES_ROOT and FILES_ROOT not in p.parents:
+        abort(403)
+    if not p.exists():
+        abort(404)
+    return p
+
+
+@app.get("/checklist")
+def checklist_page():
+    return send_from_directory(WEB, "checklist.html", max_age=0)
+
+
+@app.get("/api/checklist")
+def checklist_get():
+    f = checklist_file()
+    if f is None:
+        return jsonify({"status": "missing"})
+    return jsonify({
+        "status": "ok",
+        "name": f.name,
+        "html": f.read_text(encoding="utf-8", errors="replace"),
+        "checked": store.load().get("checklist", {}),
+        "files_root": FILES_ROOT.as_posix(),
+    })
+
+
+@app.post("/api/checklist")
+def checklist_set():
+    b = body()
+    key = str(b.get("key", ""))[:40]
+    if not key:
+        abort(400)
+    with store.transaction() as st:
+        cl = st.setdefault("checklist", {})
+        if b.get("done"):
+            cl[key] = True
+        else:
+            cl.pop(key, None)
+        out = dict(cl)
+    return jsonify({"checked": out})
+
+
+@app.get("/local/<path:rel>")
+def local_file(rel):
+    p = local_path(rel)
+    if p.is_dir() or p.suffix.lower() not in LOCAL_SERVE:
+        abort(403)
+    resp = send_from_directory(p.parent, p.name, max_age=0)
+    if p.suffix.lower() in (".html", ".htm", ".svg"):
+        # opaque origin: a local page can't call this dashboard's API
+        resp.headers["Content-Security-Policy"] = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"
+    return resp
+
+
+@app.post("/api/open")
+def open_local():
+    p = local_path(str(body().get("path", "")))
+    if not p.is_dir() and p.suffix.lower() not in OPEN_OK:
+        abort(403)  # documents and folders only, never programs or scripts
+    os.startfile(p)  # noqa: S606 - Windows: open with the default app / Explorer
+    return jsonify({"ok": True})
 
 
 # ------------------------------------------------------------------------ api
@@ -267,6 +350,65 @@ def weather():
         return jsonify(_wx["data"])
 
 
+# ----------------------------------------------------------------------- quote
+# One encouraging quote per day from ZenQuotes' quote of the day (free, no key).
+# Cached on disk by date, so the API is hit at most about once a day.
+
+QUOTE_PATH = store.data_dir() / "quote.json"
+QUOTE_FALLBACK = [
+    ("It always seems impossible until it's done.", "Nelson Mandela"),
+    ("The secret of getting ahead is getting started.", "Mark Twain"),
+    ("Success is the sum of small efforts, repeated day in and day out.", "Robert Collier"),
+    ("You don't have to see the whole staircase, just take the first step.", "Martin Luther King Jr."),
+    ("Learning never exhausts the mind.", "Leonardo da Vinci"),
+    ("It does not matter how slowly you go as long as you do not stop.", "Confucius"),
+    ("The expert in anything was once a beginner.", "Helen Hayes"),
+    ("Small steps every day add up to big results.", "Unknown"),
+    ("Don't watch the clock; do what it does. Keep going.", "Sam Levenson"),
+    ("Discipline is choosing between what you want now and what you want most.", "Abraham Lincoln"),
+]
+_quote_lock = threading.Lock()
+_quote_retry = {"at": 0.0}
+
+
+def fetch_quote() -> dict:
+    req = urllib.request.Request("https://zenquotes.io/api/today", headers={"User-Agent": "study-dashboard"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        d = json.load(r)
+    q = d[0] if isinstance(d, list) and d else {}
+    text, author = str(q.get("q", "")).strip(), str(q.get("a", "")).strip()
+    if not text or "zenquotes.io" in text.lower():  # rate-limit notice comes back as a "quote"
+        raise ValueError("no quote in response")
+    return {"text": text, "author": author}
+
+
+@app.get("/api/quote")
+def quote():
+    from datetime import date
+
+    today = date.today().isoformat()
+    with _quote_lock:
+        cached = None
+        try:
+            cached = json.loads(QUOTE_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        if cached and cached.get("date") == today:
+            return jsonify(cached)
+        if time.time() >= _quote_retry["at"]:
+            try:
+                q = {**fetch_quote(), "date": today, "source": "zenquotes"}
+                tmp = QUOTE_PATH.with_suffix(".tmp")
+                tmp.write_text(json.dumps(q), encoding="utf-8")
+                os.replace(tmp, QUOTE_PATH)
+                return jsonify(q)
+            except Exception as e:
+                print(f"quote fetch failed: {e}")
+                _quote_retry["at"] = time.time() + 900  # try again in 15 minutes
+        text, author = QUOTE_FALLBACK[date.today().toordinal() % len(QUOTE_FALLBACK)]
+        return jsonify({"text": text, "author": author, "date": today, "source": "builtin"})
+
+
 @app.post("/api/focus")
 def focus():
     with store.transaction() as st:
@@ -333,6 +475,13 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
+
+    # Windows lets two servers share a port; don't start a second one.
+    with socket.socket() as s:
+        s.settimeout(1)
+        if s.connect_ex(("127.0.0.1", args.port)) == 0:
+            print(f"Port {args.port} is already in use; is the dashboard already running?")
+            return
 
     ALLOWED_HOSTS.update({f"127.0.0.1:{args.port}", f"localhost:{args.port}"})
     threading.Thread(target=sync_loop, daemon=True).start()
