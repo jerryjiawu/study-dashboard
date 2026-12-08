@@ -4,6 +4,10 @@ __pycache__/
 # personal exam checklists (kept in the project root)
 /*[Cc]hecklist*.html
 
+# copyrighted music: never publish
+sounds/track*
+sounds/smooth/track*
+
 # the portable app's data
 Study Dashboard Data/
 

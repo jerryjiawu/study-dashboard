@@ -5,7 +5,6 @@
 
 The originals in sounds/ are left alone.
 - Ambient loops: built-in fades cut off, volume evened out, end blended into the start.
-- Music: silence trimmed, loud and quiet parts brought closer, all songs equally loud.
 """
 
 import subprocess
@@ -80,24 +79,7 @@ def loop(name, start, end, fade, target):
     write(Path(name).stem + ".ogg", set_level(body, target), 96)
 
 
-def song(name, target=-20.0):
-    x = read(SRC / name)
-    lv = levels(x, 0.4)
-    loud = np.flatnonzero(lv > lv.max() - 38)
-    x = x[max(0, loud[0] * HOP - SR // 4):(loud[-1] + 1) * HOP]
-    x = even(x, 10, 0.8, 14, 14)
-    x = even(x, 3, 0.5, 6, 8)
-    x = set_level(x, target)
-    # soft knee on what still sticks out
-    k = 0.5
-    m = np.abs(x)
-    x = np.where(m > k, np.sign(x) * (k + (0.95 - k) * np.tanh((m - k) / (0.95 - k))), x)
-    write(Path(name).stem + ".ogg", x, 112)
-
-
 OUT.mkdir(exist_ok=True)
 loop("rainforest.mp3", 3.5, 4, 6, -33)
 loop("wind.mp3", 3.5, 4, 6, -29)
 loop("rain.wav", 4, 0, 5, -28)
-for i in range(1, 8):
-    song(f"track{i}.mp3")

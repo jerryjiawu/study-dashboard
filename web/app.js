@@ -160,63 +160,14 @@ class Loop {
   }
 }
 
-// The built-in songs, each crossfading into the next.
-class Music {
-  constructor(urls, fade = 7) {
-    this.urls = urls; this.fade = fade; this.next = 0;
-    this.els = [new Audio(), new Audio()];
-    this.cur = 0;
-    this.volume = 0;
-    this.level = 0;  // fades in on play and out on pause
-    this.paused = true;
-    this.els.forEach((el, i) => {
-      el.addEventListener("ended", () => { if (i === this.cur) this.advance(); });
-      el.addEventListener("error", () => { if (i === this.cur && el.src) setTimeout(() => this.advance(), 5000); });
-    });
-  }
-  async play() {
-    if (!this.paused) return;
-    this.paused = false;
-    this.timer ??= setInterval(() => this.tick(), 50);
-    if (!this.els[this.cur].src) this.advance();
-    else this.els.forEach((el) => { if (el.src && !el.ended) el.play().catch(() => {}); });
-  }
-  pause() { this.paused = true; }  // tick() fades out, then stops
-  advance() {
-    this.cur = 1 - this.cur;
-    const el = this.els[this.cur];
-    el.src = this.urls[this.next];
-    this.next = (this.next + 1) % this.urls.length;
-    el.volume = 0;
-    if (!this.paused) el.play().catch(() => {});
-  }
-  tick() {
-    this.level = Math.max(0, Math.min(1, this.level + (this.paused ? -0.08 : 0.04)));
-    if (this.paused && this.level === 0) {
-      this.els.forEach((el) => el.pause());
-      clearInterval(this.timer);
-      this.timer = null;
-      return;
-    }
-    const now = this.els[this.cur];
-    if (!this.paused && now.duration - now.currentTime < this.fade) this.advance();
-    for (const el of this.els) {
-      const left = el.duration ? el.duration - el.currentTime : this.fade;
-      const edge = Math.max(0, Math.min(1, el.currentTime / this.fade, left / this.fade));
-      el.volume = Math.max(0, Math.min(1, this.volume * this.level * Math.sin(edge * Math.PI / 2)));
-    }
-  }
-}
-
 // Saved volume (0 to 1) of each sound.
-const VOL_DEFAULTS = { rainforest: 0.25, wind: 0.25, rain: 0.5, music: 0.12, lofi: 0.4 };
+const VOL_DEFAULTS = { rainforest: 0.25, wind: 0.25, rain: 0.5, lofi: 0.4 };
 
 const Sound = {
   vol: { ...VOL_DEFAULTS, ...prefs.get("volumes", {}) },
   unlocked: false,
   muted: prefs.get("muted", false),
   rainLevel: 0,  // 0 = dry, 1 = raining; scaled by vol.rain
-  music: new Music(Array.from({ length: 7 }, (_, i) => `/media/sounds/smooth/track${i + 1}.ogg`).sort(() => Math.random() - 0.5)),
   lofi: new Audio(),
   rainforest: new Loop("rainforest"),
   wind: new Loop("wind"),
@@ -238,21 +189,15 @@ const Sound = {
   startAll() {
     [this.rainforest, this.wind].forEach((a) => a.play().catch(() => {}));
     if (this.rainLevel > 0) this.rain.play().catch(() => {});
-    this.startMusic();
-  },
-  // Lofi radio takes the place of the built-in music while it's on.
-  startMusic() {
-    if (!this.unlocked || this.muted) return;
-    if (Lofi.on) { this.music.pause(); Lofi.connect(); }
-    else this.music.play().catch(() => {});
+    if (Lofi.on) Lofi.connect();
   },
   stopAll() {
-    [this.rainforest, this.wind, this.rain, this.music].forEach((a) => a.pause());
+    [this.rainforest, this.wind, this.rain].forEach((a) => a.pause());
     Lofi.disconnect();
   },
   apply() {
     // muting stops the sounds (stopAll), so volumes don't depend on it
-    for (const k of ["rainforest", "wind", "music", "lofi"]) this[k].volume = this.vol[k];
+    for (const k of ["rainforest", "wind", "lofi"]) this[k].volume = this.vol[k];
     this.rain.volume = this.vol.rain * this.rainLevel;
   },
   setVolume(k, v) {
@@ -353,7 +298,8 @@ const Lofi = {
     this.on = this.on && Sound.muted ? true : !this.on;
     prefs.set("lofiOn", this.on);
     if (!this.on) this.disconnect();
-    if (this.on && Sound.muted) Sound.toggle(); else Sound.startMusic();
+    else if (Sound.muted) Sound.toggle();
+    else if (Sound.unlocked) this.connect();
     this.render();
   },
   tune(id) {

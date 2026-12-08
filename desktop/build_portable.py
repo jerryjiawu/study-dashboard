@@ -63,8 +63,8 @@ exe = WORK / "dist" / f"{NAME}.exe"
 with zipfile.ZipFile(exe, "a") as z:
     for f in sorted(CLIPS.glob("*.mp4")):
         z.write(f, f"wallpapers/{f.name}", zipfile.ZIP_STORED)
-    for f in sorted((ROOT / "sounds" / "smooth").glob("*.ogg")):
-        z.write(f, f"sounds/smooth/{f.name}", zipfile.ZIP_STORED)
+    for name in ("rain", "rainforest", "wind"):
+        z.write(ROOT / f"sounds/smooth/{name}.ogg", f"sounds/smooth/{name}.ogg", zipfile.ZIP_STORED)
     z.write(imageio_ffmpeg.get_ffmpeg_exe(), "ffmpeg.exe", zipfile.ZIP_DEFLATED)
 
 OUT.mkdir(parents=True, exist_ok=True)

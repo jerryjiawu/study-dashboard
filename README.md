@@ -30,7 +30,8 @@ sounds the first time. Your data goes in `Study Dashboard Data` next to the exe;
 if you connect Google, your sign-in is in there too, so don't share that folder.
 To get an exam checklist, put a `*checklist*.html` file in it.
 
-`python desktop/build_portable.py` builds the exe.
+`python desktop/build_portable.py` builds the exe. Download it from
+[Releases](https://github.com/jerryjiawu/study-dashboard/releases).
 
 ## 1. Install
 
@@ -97,7 +98,7 @@ server fetches it at most once per day and caches it in `quote.json`. Offline,
 it shows one of a few built-in quotes.
 
 **Lofi radio.** Press **L** (or play in the dock) to stream Lofi Girl's live radio,
-audio only, in place of the built-in music. Choose a station and its volume in
+audio only. Choose a station and its volume in
 the sound panel (**V**). It uses yt-dlp and needs ffmpeg
 (`winget install Gyan.FFmpeg`). If YouTube changes and it stops connecting, run
 `pip install -U "yt-dlp[default]"` and restart the dashboard.
