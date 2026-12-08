@@ -100,6 +100,17 @@ async function pollQuote() {
   } catch {}
 }
 
+/* ================================================================= presence */
+
+// Ping every 10 s; shows how many people have the dashboard open.
+async function pollOnline() {
+  let n = null;
+  try { n = (await api("/api/presence")).online; } catch {}
+  const el = $("online");
+  el.hidden = !n;
+  if (n) el.textContent = n === 1 ? "1 person studying now" : `${n} people studying now`;
+}
+
 /* ==================================================================== audio */
 
 // Saved volume (0 to 1) of each sound.
@@ -861,5 +872,7 @@ setInterval(poll, 1500);
 setInterval(() => { renderClock(); if (S) { renderTimer(); renderStopwatch(); } }, 500);
 Scene.run();
 setInterval(pollWeather, 5 * 60000);  // server caches for 10 min
+pollOnline();
+setInterval(pollOnline, 10000);
 pollQuote();
 setInterval(pollQuote, 60 * 60000);

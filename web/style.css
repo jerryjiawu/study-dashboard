@@ -287,6 +287,12 @@ kbd {
 .date { font-size: 18px; font-weight: 400; color: rgba(255, 255, 255, 0.84); letter-spacing: 0.01em; }
 .wx { margin-top: 6px; font-size: 13.5px; color: rgba(255, 255, 255, 0.66); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
 .wx:empty { display: none; }
+.online { margin-top: 6px; font-size: 13px; color: rgba(255, 255, 255, 0.66); font-variant-numeric: tabular-nums; }
+.online::before {
+  content: ""; display: inline-block;
+  width: 6px; height: 6px; margin-right: 8px; vertical-align: 2px;
+  background: var(--accent);
+}
 
 .quote { margin: 26px auto 0; max-width: 480px; }
 .quote[hidden] { display: none; }

@@ -18,6 +18,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import uuid
 import webbrowser
 from pathlib import Path
 
@@ -407,6 +408,46 @@ def quote():
                 _quote_retry["at"] = time.time() + 900  # try again in 15 minutes
         text, author = QUOTE_FALLBACK[date.today().toordinal() % len(QUOTE_FALLBACK)]
         return jsonify({"text": text, "author": author, "date": today, "source": "builtin"})
+
+
+# -------------------------------------------------------------------- presence
+# While a dashboard page is open it asks for this every 10 s. We pass on one
+# anonymous ping (a random id, nothing else) and get back how many people are
+# online. STUDY_DASHBOARD_PRESENCE_URL points it elsewhere; "off" disables it.
+
+PRESENCE_URL = os.environ.get("STUDY_DASHBOARD_PRESENCE_URL", "https://filesharing-pytca.ondigitalocean.app/study/ping")
+PRESENCE_ID_PATH = store.data_dir() / "presence_id.txt"
+_presence_lock = threading.Lock()
+_presence = {"id": None, "at": float("-inf"), "online": None}
+
+
+def presence_id() -> str:
+    try:
+        saved = PRESENCE_ID_PATH.read_text(encoding="ascii").strip()
+        return uuid.UUID(hex=saved).hex
+    except (OSError, ValueError):
+        new = uuid.uuid4().hex
+        PRESENCE_ID_PATH.write_text(new, encoding="ascii")
+        return new
+
+
+@app.get("/api/presence")
+def presence():
+    if PRESENCE_URL.lower() in ("", "off"):
+        return jsonify({"online": None})
+    with _presence_lock:  # several open tabs still make one ping every ~10 s
+        if time.monotonic() - _presence["at"] >= 8:
+            try:
+                _presence["id"] = _presence["id"] or presence_id()
+                req = urllib.request.Request(
+                    PRESENCE_URL, data=json.dumps({"id": _presence["id"]}).encode(),
+                    headers={"Content-Type": "application/json", "User-Agent": "study-dashboard"})
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    _presence["online"] = int(json.load(r)["online"])
+            except Exception:
+                _presence["online"] = None  # offline: the page hides the count
+            _presence["at"] = time.monotonic()
+        return jsonify({"online": _presence["online"]})
 
 
 @app.post("/api/focus")

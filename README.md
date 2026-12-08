@@ -83,6 +83,11 @@ ZenQuotes' quote of the day (free, no account) and changes once a day. The
 server fetches it at most once per day and caches it in `quote.json`. Offline,
 it shows one of a few built-in quotes.
 
+**Who's studying.** Under the weather is how many people have the dashboard open.
+While it's open it sends a random id, and nothing else, to a small server every
+10 seconds. Set `STUDY_DASHBOARD_PRESENCE_URL` to `off` to turn it off, or to
+another server's address.
+
 **Exam checklist.** Press **E** (or the checklist button in the dock) to swap
 the panels for your exam checklist, over the same live scenery with the dock
 still there; **E** or **Esc** goes back, and **H** hides finished items. It
