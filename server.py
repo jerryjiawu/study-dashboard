@@ -22,9 +22,10 @@ import uuid
 import webbrowser
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
 
 import gtasks
+import lofi
 import store
 
 ROOT = Path(__file__).resolve().parent
@@ -408,6 +409,32 @@ def quote():
                 _quote_retry["at"] = time.time() + 900  # try again in 15 minutes
         text, author = QUOTE_FALLBACK[date.today().toordinal() % len(QUOTE_FALLBACK)]
         return jsonify({"text": text, "author": author, "date": today, "source": "builtin"})
+
+
+# ------------------------------------------------------------------------ lofi
+
+@app.get("/api/lofi/stations")
+def lofi_stations():
+    try:
+        return jsonify({"stations": lofi.stations()})
+    except lofi.Unavailable as e:
+        print(f"lofi: {e}")
+        return jsonify({"stations": [], "error": str(e)[:200]})
+
+
+@app.get("/api/lofi/stream")
+def lofi_stream():
+    # Each stream runs ffmpeg, so other websites don't get to start one.
+    if request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+        abort(403)
+    try:
+        stream = lofi.open_stream(request.args.get("station", ""))
+    except lofi.Unavailable as e:
+        print(f"lofi: {e}")
+        return jsonify({"error": str(e)[:200]}), 503
+    resp = Response(stream, mimetype="audio/aac", headers={"Cache-Control": "no-store"})
+    resp.call_on_close(stream.close)
+    return resp
 
 
 # -------------------------------------------------------------------- presence

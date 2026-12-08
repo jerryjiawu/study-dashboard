@@ -131,6 +131,16 @@
       </div>
     </section>
 
+    <section class="dock-sec lofi" id="lofiSec">
+      <div class="readout">
+        <span class="eyebrow">Lofi Girl</span>
+        <span class="lofi-value" id="lofiValue">Off</span>
+      </div>
+      <div class="btns">
+        <button class="icon-btn primary" id="lofiToggle" title="Play / stop lofi radio (L)"></button>
+      </div>
+    </section>
+
     <section class="dock-sec controls">
       <button class="icon-btn" id="soundBtn" title="Sound volumes (V)"></button>
       <button class="icon-btn" id="dimBtn" title="Dim background (D)"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
@@ -151,6 +161,8 @@
     <label class="vol"><span>Wind</span><input type="range" min="0" max="100" data-sound="wind" aria-label="Wind volume"><output></output></label>
     <label class="vol"><span>Rain</span><input type="range" min="0" max="100" data-sound="rain" aria-label="Rain volume"><output></output></label>
     <label class="vol"><span>Music</span><input type="range" min="0" max="100" data-sound="music" aria-label="Music volume"><output></output></label>
+    <label class="vol"><span>Lofi</span><input type="range" min="0" max="100" data-sound="lofi" aria-label="Lofi volume"><output></output></label>
+    <label class="station"><span>Station</span><select id="lofiStation" disabled><option>Loading…</option></select></label>
     <button class="rain-toggle" id="rainBtn" title="Switch the scenery to rain, whatever the real weather"><span>Force rain</span><span>Off</span></button>
   </div>
 
@@ -165,6 +177,7 @@
       <dt>C</dt><dd>Hide / show calendar</dd>
       <dt>E</dt><dd>Exam checklist</dd>
       <dt>D</dt><dd>Dim background</dd>
+      <dt>L</dt><dd>Play / stop lofi radio</dd>
       <dt>V</dt><dd>Sound volumes</dd>
       <dt>M</dt><dd>Mute / unmute</dd>
       <dt>F</dt><dd>Fullscreen</dd>

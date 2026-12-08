@@ -469,6 +469,8 @@ body.cal-hidden .cal { opacity: 0; transform: translateX(12px); pointer-events: 
 .value small { font-size: 13px; font-weight: 400; color: var(--text-3); margin-left: 1px; letter-spacing: 0; }
 .timer.paused .value { color: var(--warn); }
 .timer.finished .value, .timer.finished .eyebrow { color: var(--accent); }
+.lofi-value { font-size: 15px; line-height: 26px; color: var(--text-2); white-space: nowrap; }
+.lofi.running .lofi-value { color: var(--accent); }
 .stopwatch.running .value { color: var(--text); }
 .stopwatch:not(.running) .value { color: var(--text-2); }
 
@@ -502,6 +504,13 @@ body.idle .dock:hover { opacity: 1; }
 }
 .mixer { width: 340px; max-width: calc(100vw - 32px); }
 .mixer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.station { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: 12px; margin-top: 4px; font-size: 13px; color: var(--text-2); }
+.station select {
+  width: 100%; padding: 6px 8px;
+  font: inherit; color: var(--text); text-overflow: ellipsis;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--stroke); border-radius: 0;
+}
+.station option { background: #16181f; color: #fff; }
 .rain-toggle {
   display: flex; justify-content: space-between; width: 100%;
   margin-top: 10px; padding: 10px 12px;

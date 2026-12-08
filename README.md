@@ -15,6 +15,7 @@ server.py        local web server (http://127.0.0.1:8765) + Google sync
 web/             the UI (index.html, style.css, app.js)
 mcp_server.py    MCP server your AI talks to (stdio)
 gtasks.py        Google Tasks + Calendar APIs, two-way task sync
+lofi.py          live lofi radio (yt-dlp + ffmpeg)
 store.py         shared state used by the site and the MCP server
 setup_google.py  one-time Google sign-in
 legacy/          the original pygame wallpaper
@@ -51,6 +52,7 @@ if `desktop/` changes or this folder moves).
 | C | hide or show the calendar |
 | E | show or hide the exam checklist |
 | D | dim the background (3 levels) |
+| L | play or stop lofi radio |
 | V | sound volumes and Force rain (saved) |
 | M | mute or unmute |
 | F | fullscreen |
@@ -82,6 +84,12 @@ hours. Set `STUDY_DASHBOARD_LAT`, `STUDY_DASHBOARD_LON` and
 ZenQuotes' quote of the day (free, no account) and changes once a day. The
 server fetches it at most once per day and caches it in `quote.json`. Offline,
 it shows one of a few built-in quotes.
+
+**Lofi radio.** Press **L** (or play in the dock) to stream Lofi Girl's live radio,
+audio only, in place of the built-in music. Choose a station and its volume in
+the sound panel (**V**). It uses yt-dlp and needs ffmpeg
+(`winget install Gyan.FFmpeg`). If YouTube changes and it stops connecting, run
+`pip install -U "yt-dlp[default]"` and restart the dashboard.
 
 **Who's studying.** Under the weather is how many people have the dashboard open.
 While it's open it sends a random id, and nothing else, to a small server every

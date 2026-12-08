@@ -116,7 +116,7 @@ async function pollOnline() {
 /* ==================================================================== audio */
 
 // Saved volume (0 to 1) of each sound.
-const VOL_DEFAULTS = { rainforest: 0.25, wind: 0.25, rain: 0.5, music: 0.12 };
+const VOL_DEFAULTS = { rainforest: 0.25, wind: 0.25, rain: 0.5, music: 0.12, lofi: 0.4 };
 
 const Sound = {
   vol: { ...VOL_DEFAULTS, ...prefs.get("volumes", {}) },
@@ -124,6 +124,7 @@ const Sound = {
   muted: prefs.get("muted", false),
   rainLevel: 0,  // 0 = dry, 1 = raining; scaled by vol.rain
   music: new Audio(),
+  lofi: new Audio(),
   rainforest: Object.assign(new Audio("/media/sounds/rainforest.mp3"), { loop: true }),
   wind: Object.assign(new Audio("/media/sounds/wind.mp3"), { loop: true }),
   rain: Object.assign(new Audio("/media/sounds/rain.wav"), { loop: true }),
@@ -147,19 +148,27 @@ const Sound = {
   startAll() {
     [this.rainforest, this.wind].forEach((a) => a.play().catch(() => {}));
     if (this.rainLevel > 0) this.rain.play().catch(() => {});
-    if (!this.music.src) this.nextTrack(); else this.music.play().catch(() => {});
+    this.startMusic();
+  },
+  // Lofi radio takes the place of the built-in music while it's on.
+  startMusic() {
+    if (!this.unlocked || this.muted) return;
+    if (Lofi.on) { this.music.pause(); Lofi.connect(); }
+    else if (!this.music.src) this.nextTrack();
+    else this.music.play().catch(() => {});
   },
   stopAll() {
     [this.rainforest, this.wind, this.rain, this.music].forEach((a) => a.pause());
+    Lofi.disconnect();
   },
   nextTrack() {
     this.music.src = this.playlist[this.track];
     this.track = (this.track + 1) % this.playlist.length;
-    if (this.unlocked && !this.muted) this.music.play().catch(() => {});
+    if (this.unlocked && !this.muted && !Lofi.on) this.music.play().catch(() => {});
   },
   apply() {
     const m = this.muted ? 0 : 1;
-    for (const k of ["rainforest", "wind", "music"]) this[k].volume = this.vol[k] * m;
+    for (const k of ["rainforest", "wind", "music", "lofi"]) this[k].volume = this.vol[k] * m;
     this.rain.volume = this.vol.rain * this.rainLevel * m;
   },
   setVolume(k, v) {
@@ -208,6 +217,86 @@ const Sound = {
   },
 };
 
+/* ===================================================================== lofi */
+
+// Lofi Girl's live radio, streamed through the local server (lofi.py).
+const Lofi = {
+  on: prefs.get("lofiOn", false),
+  station: prefs.get("lofiStation", ""),
+  live: false,       // connected (or connecting) right now
+  status: "",
+  retryMs: 3000,
+  timer: null,
+
+  init() {
+    const a = Sound.lofi;
+    a.addEventListener("playing", () => { this.retryMs = 3000; this.say("Live"); });
+    a.addEventListener("waiting", () => this.say("Buffering…"));
+    // streams drop now and then (addresses expire): reconnect
+    for (const ev of ["ended", "error"]) a.addEventListener(ev, () => {
+      if (!this.live) return;
+      this.say("Reconnecting…");
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => { if (this.live) this.load(); }, this.retryMs);
+      this.retryMs = Math.min(this.retryMs * 2, 60000);
+    });
+    $("lofiToggle").addEventListener("click", () => this.toggle());
+    $("lofiStation").addEventListener("change", (e) => this.tune(e.target.value));
+    this.render();
+  },
+  say(s) { if (this.live) { this.status = s; this.render(); } },
+  load() {
+    Sound.lofi.src = `/api/lofi/stream?station=${encodeURIComponent(this.station)}&t=${Date.now()}`;
+    Sound.lofi.play().catch(() => {});
+  },
+  connect() {
+    if (this.live) return;
+    this.live = true;
+    this.say("Connecting…");
+    this.load();
+  },
+  disconnect() {
+    clearTimeout(this.timer);
+    this.live = false;
+    this.retryMs = 3000;
+    Sound.lofi.pause();
+    Sound.lofi.removeAttribute("src");  // really close the stream, or it would keep downloading
+    Sound.lofi.load();
+    this.render();
+  },
+  toggle() {
+    // paused only because sound is muted: play means unmute
+    this.on = this.on && Sound.muted ? true : !this.on;
+    prefs.set("lofiOn", this.on);
+    if (!this.on) this.disconnect();
+    if (this.on && Sound.muted) Sound.toggle(); else Sound.startMusic();
+    this.render();
+  },
+  tune(id) {
+    this.station = id;
+    prefs.set("lofiStation", id);
+    if (this.live) { this.disconnect(); this.connect(); }
+  },
+  async loadStations() {
+    const sel = $("lofiStation");
+    try {
+      const { stations } = await api("/api/lofi/stations");
+      if (!stations.length) throw new Error("none");
+      sel.replaceChildren(...stations.map((s) => new Option(s.title, s.id)));
+      if (!stations.some((s) => s.id === this.station)) this.station = stations[0].id;
+      sel.value = this.station;
+      sel.disabled = false;
+    } catch { sel.replaceChildren(new Option("Can't load stations")); sel.disabled = true; }
+  },
+  render() {
+    const b = $("lofiToggle");
+    const html = this.live ? ICONS.pause : ICONS.play;
+    if (b.dataset.live !== String(this.live)) { b.dataset.live = this.live; b.innerHTML = html; }
+    $("lofiSec").classList.toggle("running", this.live && this.status === "Live");
+    $("lofiValue").textContent = this.live ? this.status : this.on && Sound.muted ? "Muted" : "Off";
+  },
+};
+
 function renderSoundBtn() {
   const b = $("soundBtn");
   const off = Sound.muted || !Sound.unlocked;
@@ -244,7 +333,7 @@ function toggleForceRain() {
 function toggleMixer(force) {
   const el = $("mixer");
   el.hidden = force !== undefined ? !force : !el.hidden;
-  if (!el.hidden) toggleHelp(false);
+  if (!el.hidden) { toggleHelp(false); Lofi.loadStations(); }
 }
 
 /* =================================================================== scene */
@@ -843,7 +932,7 @@ document.addEventListener("pointerdown", (e) => {
 
 document.addEventListener("keydown", (e) => {
   const tag = (e.target.tagName || "").toLowerCase();
-  if ((tag === "input" && e.target.type !== "range") || tag === "textarea" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (tag === "select" || (tag === "input" && e.target.type !== "range") || tag === "textarea" || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === "escape" && !$("mixer").hidden) { e.preventDefault(); return toggleMixer(false); }
   if (window.Checklist && window.Checklist.isOpen()) {
@@ -863,6 +952,7 @@ document.addEventListener("keydown", (e) => {
     e: openChecklist,
     m: () => Sound.toggle(),
     v: () => toggleMixer(),
+    l: () => Lofi.toggle(),
     f: toggleFullscreen,
     "?": () => toggleHelp(),
     escape: () => toggleHelp(false),
@@ -894,6 +984,7 @@ renderSoundBtn();
 renderMixer();
 renderRainBtn();
 renderClock();
+Lofi.init();
 Sound.init();
 wake();
 poll();
