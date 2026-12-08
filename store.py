@@ -32,12 +32,40 @@ def data_dir() -> Path:
 
 
 STATE_PATH = data_dir() / "state.json"
+SETTINGS_PATH = data_dir() / "settings.json"
 LOCK_PATH = data_dir() / "state.lock"
 STALE_LOCK_SECONDS = 10
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def load_settings() -> dict:
+    """Setup choices: location, unit, presence, setup_done.
+
+    legacy_location marks installs from before the setup guide existed: they skip
+    it and keep the old default location.
+    """
+    import json
+
+    try:
+        return json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        return {"setup_done": True}
+    old = STATE_PATH.exists()
+    return save_settings({"setup_done": old, "legacy_location": old})
+
+
+def save_settings(s: dict) -> dict:
+    import json
+
+    tmp = SETTINGS_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(s, indent=2), encoding="utf-8")
+    os.replace(tmp, SETTINGS_PATH)
+    return s
 
 
 def new_id() -> str:

@@ -4,6 +4,9 @@ __pycache__/
 # personal exam checklists (kept in the project root)
 /*[Cc]hecklist*.html
 
+# the portable app's data
+Study Dashboard Data/
+
 # Google credentials
 credentials.json
 token.json

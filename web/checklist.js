@@ -61,6 +61,7 @@ function sceneNow() {
   return "night";
 }
 
+const CLIPS = 3;  // raise when a clip changes: browsers cache them for a day
 const Scene = {
   els: [$("vA"), $("vB")],
   active: 0,
@@ -69,7 +70,7 @@ const Scene = {
     if (this.current === name) return;
     const next = this.els[1 - this.active], prev = this.els[this.active];
     next.loop = true;
-    next.src = `/media/wallpapers/${name}.mp4`;
+    next.src = `/media/wallpapers/${name}.mp4?v=${CLIPS}`;
     await new Promise((res) => {
       const done = () => { next.removeEventListener("playing", done); res(); };
       next.addEventListener("playing", done);

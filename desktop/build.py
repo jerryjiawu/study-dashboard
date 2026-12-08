@@ -1,4 +1,4 @@
-"""Builds and installs the desktop app, with Start menu and desktop shortcuts.
+"""Builds and installs the desktop app, with a Start menu shortcut.
 
     pip install pywebview pyinstaller pillow pywin32
     python desktop/build.py
@@ -41,8 +41,15 @@ icon = DATA / "app" / f"icon-{digest}.ico"
 shutil.copyfile(HERE / "icon.ico", icon)
 
 shell = win32com.client.Dispatch("WScript.Shell")
-for place in ("Programs", "Desktop"):
-    lnk = shell.CreateShortcut(str(Path(shell.SpecialFolders(place)) / "Study Dashboard.lnk"))
+start = Path(shell.SpecialFolders("Programs")) / "Study Dashboard.lnk"
+others = [Path(shell.SpecialFolders("Desktop")) / "Study Dashboard.lnk"]
+others += (Path(os.environ["APPDATA"]) / "Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar").glob("*.lnk")
+for path in [start, *others]:
+    if path != start and not path.exists():
+        continue  # the user removed it
+    lnk = shell.CreateShortcut(str(path))
+    if path != start and Path(lnk.TargetPath) != EXE:
+        continue
     lnk.TargetPath = str(EXE)
     lnk.WorkingDirectory = str(EXE.parent)
     lnk.IconLocation = f"{icon},0"

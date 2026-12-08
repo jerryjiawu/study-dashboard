@@ -22,6 +22,16 @@ setup_google.py  one-time Google sign-in
 legacy/          the original pygame wallpaper
 ```
 
+## Portable app (Windows)
+
+`Study Dashboard Portable.exe` is the whole thing in one file: no Python or
+anything else to install. A short guide sets up your location, Google and
+sounds the first time. Your data goes in `Study Dashboard Data` next to the exe;
+if you connect Google, your sign-in is in there too, so don't share that folder.
+To get an exam checklist, put a `*checklist*.html` file in it.
+
+`python desktop/build_portable.py` builds the exe.
+
 ## 1. Install
 
 ```
@@ -38,7 +48,7 @@ This opens <http://127.0.0.1:8765>. Press **F** for fullscreen. Sound starts
 after your first click, because browsers block audio that plays on its own.
 The server only accepts connections from this computer.
 
-**Desktop app.** Open **Study Dashboard** from the Start menu or desktop. It
+**Desktop app.** Open **Study Dashboard** from the Start menu. It
 uses the running server, or starts one. To pin it, right-click its taskbar icon
 and choose **Pin to taskbar**. `python desktop/build.py` rebuilds it (needed only
 if `desktop/` changes or this folder moves).
@@ -73,13 +83,13 @@ a single item linked to it, so checking it off completes the Google task.
 Anything you remove stays removed. Finished items clear the next day; unfinished
 ones carry over. Your AI can trigger a refill with `refresh_today`.
 
-**Real weather.** The scenery follows University Hill's actual weather and sun,
+**Real weather.** The scenery follows the actual weather and sun where you are,
 using Open-Meteo (free, no account; only the coordinates are sent). Rain
 starts and stops with real rain or drizzle. The sunset clip plays around the
 real sunrise and sunset, and night begins 30 minutes after sunset. Weather is
 checked every 10 minutes. Offline, it falls back to random showers and fixed
-hours. Set `STUDY_DASHBOARD_LAT`, `STUDY_DASHBOARD_LON` and
-`STUDY_DASHBOARD_PLACE` to use another location.
+hours. Choose your city with the settings button in the dock, or set
+`STUDY_DASHBOARD_LAT`, `STUDY_DASHBOARD_LON` and `STUDY_DASHBOARD_PLACE`.
 
 **Daily quote.** An encouraging quote sits under the clock. It comes from
 ZenQuotes' quote of the day (free, no account) and changes once a day. The

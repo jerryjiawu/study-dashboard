@@ -81,7 +81,7 @@ async function pollWeather() {
 function renderWeather() {
   const el = $("wx");
   if (!wxFresh()) { el.textContent = ""; return; }
-  const t = WX.temp != null ? `${Math.round(WX.temp)}°` : "";
+  const t = WX.temp != null ? `${Math.round(WX.unit === "f" ? WX.temp * 1.8 + 32 : WX.temp)}°` : "";
   el.textContent = [t, WX.label, WX.place].filter(Boolean).join(" · ");
   el.title = `Sunrise ${fmtTime(new Date(WX.sunrise * 1000))} · Sunset ${fmtTime(new Date(WX.sunset * 1000))}` +
     (WX.stale ? " · (offline, showing last known weather)" : "");
@@ -422,6 +422,7 @@ function toggleMixer(force) {
 
 /* =================================================================== scene */
 
+const CLIPS = 3;  // raise when a clip changes: browsers cache them for a day
 const Scene = {
   els: [$("vA"), $("vB")],
   active: 0,
@@ -432,7 +433,7 @@ const Scene = {
     if (this.current === name && this.els[this.active].loop === loop) return this.els[this.active];
     const next = this.els[1 - this.active], prev = this.els[this.active];
     next.loop = loop;
-    next.src = `/media/wallpapers/${name}.mp4`;
+    next.src = `/media/wallpapers/${name}.mp4?v=${CLIPS}`;
     next.currentTime = 0;
     await new Promise((res) => {
       const done = () => { next.removeEventListener("playing", done); res(); };
@@ -850,8 +851,8 @@ function renderCal() {
   if (status && status !== "ok") {
     nowEl.classList.add("msg");
     nowEl.textContent = {
-      off: "Connect Google to see today's events: run setup_google.py.",
-      scope: "Calendar access needed: run setup_google.py again to allow it.",
+      off: "Connect Google in Settings to see today's events.",
+      scope: "Calendar access needed: sign in to Google again in Settings.",
       signin: "Google sign-in expired. Click \"Sign in again\" in the task panel.",
       error: "Couldn't load your calendar. Retrying shortly.",
       outdated: "The dashboard server is out of date. Restart server.py (or start.bat).",

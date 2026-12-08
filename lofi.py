@@ -78,7 +78,9 @@ def _audio_url(station: str) -> str:
 
 
 def _ffmpeg() -> str:
-    found = shutil.which("ffmpeg")
+    found = os.environ.get("STUDY_DASHBOARD_FFMPEG")  # set by the portable exe
+    if not found or not os.path.exists(found):
+        found = shutil.which("ffmpeg")
     if not found:
         p = os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe")
         found = p if os.path.exists(p) else None

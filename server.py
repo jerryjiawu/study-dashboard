@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import socket
+import sys
 import threading
 import time
 import urllib.parse
@@ -29,10 +30,14 @@ import lofi
 import store
 
 ROOT = Path(__file__).resolve().parent
+FROZEN = getattr(sys, "frozen", False)  # inside the portable exe
 WEB = ROOT / "web"
 
 app = Flask(__name__, static_folder=None)
 ALLOWED_HOSTS: set[str] = set()
+SETTINGS = store.load_settings()
+_settings_lock = threading.Lock()
+media_source = None  # the portable exe sets this to serve clips and sounds from inside itself
 
 sync_wake = threading.Event()
 fill_requested = threading.Event()
@@ -65,11 +70,15 @@ def web_file(name):
 
 @app.get("/media/wallpapers/<path:name>")
 def wallpaper(name):
+    if media_source:
+        return media_source(f"wallpapers/{name}")
     return send_from_directory(ROOT / "wallpapers", name, max_age=86400)
 
 
 @app.get("/media/sounds/<path:name>")
 def sound(name):
+    if media_source:
+        return media_source(f"sounds/{name}")
     return send_from_directory(ROOT / "sounds", name, max_age=86400)
 
 
@@ -91,7 +100,8 @@ OPEN_OK = {".pdf", ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".csv", ".
 
 
 def checklist_file() -> Path | None:
-    found = [p for p in ROOT.glob("*.html") if "checklist" in p.name.lower()]
+    folder = store.data_dir() if FROZEN else ROOT
+    found = [p for p in folder.glob("*.html") if "checklist" in p.name.lower()]
     return max(found, key=lambda p: p.stat().st_mtime) if found else None
 
 
@@ -287,11 +297,19 @@ def calendar():
 
 # --------------------------------------------------------------------- weather
 # Real weather + sunrise/sunset for the wallpaper, from Open-Meteo (free, no key).
-# Only the coordinates are sent. Default: University Hill / UBC, Vancouver.
+# Only the coordinates are sent.
 
-WEATHER_LAT = float(os.environ.get("STUDY_DASHBOARD_LAT", "49.2606"))
-WEATHER_LON = float(os.environ.get("STUDY_DASHBOARD_LON", "-123.2460"))
-WEATHER_PLACE = os.environ.get("STUDY_DASHBOARD_PLACE", "University Hill")
+DEFAULT_LOCATION = {"lat": 49.2606, "lon": -123.2460, "place": "University Hill"}
+
+
+def weather_location() -> dict | None:
+    """Environment variables, then the setup guide's choice, then the old default."""
+    env = os.environ
+    if "STUDY_DASHBOARD_LAT" in env and "STUDY_DASHBOARD_LON" in env:
+        return {"lat": float(env["STUDY_DASHBOARD_LAT"]), "lon": float(env["STUDY_DASHBOARD_LON"]),
+                "place": env.get("STUDY_DASHBOARD_PLACE", "")}
+    return SETTINGS.get("location") or (DEFAULT_LOCATION if SETTINGS.get("legacy_location") else None)
+
 
 WMO = {
     0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Fog",
@@ -307,11 +325,11 @@ _wx = {"at": 0.0, "data": None}
 _wx_lock = threading.Lock()
 
 
-def fetch_weather() -> dict:
+def fetch_weather(loc: dict) -> dict:
     from datetime import datetime, timedelta, timezone
 
     q = urllib.parse.urlencode({
-        "latitude": WEATHER_LAT, "longitude": WEATHER_LON,
+        "latitude": loc["lat"], "longitude": loc["lon"],
         "current": "temperature_2m,weather_code,precipitation,is_day",
         "daily": "sunrise,sunset", "timezone": "auto", "forecast_days": 1,
     })
@@ -324,7 +342,8 @@ def fetch_weather() -> dict:
     code = int(cur.get("weather_code", 0))
     return {
         "status": "ok",
-        "place": WEATHER_PLACE,
+        "place": loc["place"],
+        "unit": SETTINGS.get("unit", "c"),
         "code": code,
         "label": WMO.get(code, "—"),
         "temp": cur.get("temperature_2m"),
@@ -339,10 +358,13 @@ def fetch_weather() -> dict:
 @app.get("/api/weather")
 def weather():
     with _wx_lock:
+        loc = weather_location()
+        if loc is None:
+            return jsonify({"status": "unset"})
         if _wx["data"] and time.time() - _wx["at"] < 600:
             return jsonify(_wx["data"])
         try:
-            _wx["data"], _wx["at"] = fetch_weather(), time.time()
+            _wx["data"], _wx["at"] = fetch_weather(loc), time.time()
         except Exception as e:
             print(f"weather fetch failed: {e}")
             _wx["at"] = time.time() - 480  # retry in ~2 minutes
@@ -460,7 +482,7 @@ def presence_id() -> str:
 
 @app.get("/api/presence")
 def presence():
-    if PRESENCE_URL.lower() in ("", "off"):
+    if PRESENCE_URL.lower() in ("", "off") or not SETTINGS.get("setup_done") or not SETTINGS.get("presence", True):
         return jsonify({"online": None})
     with _presence_lock:  # several open tabs still make one ping every ~10 s
         if time.monotonic() - _presence["at"] >= 8:
@@ -486,6 +508,7 @@ def focus():
 
 
 _signin_lock = threading.Lock()
+signin_error = {"text": ""}
 
 
 def _signin():
@@ -496,6 +519,7 @@ def _signin():
         sync_wake.set()
         print("Google sign-in finished")
     except Exception as e:
+        signin_error["text"] = "Google sign-in didn't finish. Try again."
         print(f"Google sign-in failed: {e}")
     finally:
         _signin_lock.release()
@@ -505,6 +529,7 @@ def _signin():
 def google_signin():
     if not _signin_lock.acquire(blocking=False):
         return jsonify({"status": "waiting"})  # a sign-in page is already open
+    signin_error["text"] = ""
     threading.Thread(target=_signin, daemon=True).start()
     return jsonify({"status": "opened"})
 
@@ -515,6 +540,107 @@ def sync_now():
         gtasks.retry_errors()
     fill_requested.set()
     sync_wake.set()
+    return jsonify({"ok": True})
+
+
+# ---------------------------------------------------------------------- setup
+# The first-run guide (web/setup.js), also opened by the dock's settings button.
+
+@app.get("/api/setup")
+def setup_get():
+    return jsonify({
+        "needed": not SETTINGS.get("setup_done"),
+        "location": weather_location(),
+        "location_locked": "STUDY_DASHBOARD_LAT" in os.environ and "STUDY_DASHBOARD_LON" in os.environ,
+        "unit": SETTINGS.get("unit", "c"),
+        "presence": SETTINGS.get("presence", True),
+        "google": {"client": gtasks.credentials_file() is not None,
+                   "signed_in": gtasks.is_configured() and sync_status != "signin",
+                   "busy": _signin_lock.locked(), "error": signin_error["text"]},
+        "data_dir": str(store.data_dir()),
+        "mcp": {"command": sys.executable, "args": ["--mcp"] if FROZEN else [str(ROOT / "mcp_server.py")]},
+    })
+
+
+@app.post("/api/setup")
+def setup_set():
+    b = body()
+    new = {}
+    if "location" in b:
+        try:
+            lat, lon = float(b["location"]["lat"]), float(b["location"]["lon"])
+            place = " ".join(str(b["location"].get("place", "")).split())[:60]
+        except (AttributeError, TypeError, KeyError, ValueError):
+            abort(400)
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            abort(400)
+        new["location"] = {"lat": round(lat, 3), "lon": round(lon, 3), "place": place}
+    if b.get("unit") in ("c", "f"):
+        new["unit"] = b["unit"]
+    if isinstance(b.get("presence"), bool):
+        new["presence"] = b["presence"]
+    if b.get("done") is True:
+        new["setup_done"] = True
+    with _wx_lock, _settings_lock:
+        SETTINGS.update(new)
+        store.save_settings(SETTINGS)
+        if "location" in new or "unit" in new:
+            _wx.update(at=0.0, data=None)
+    return setup_get()
+
+
+def _get_json(url: str):
+    req = urllib.request.Request(url, headers={"User-Agent": "study-dashboard"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return json.load(r)
+
+
+@app.get("/api/setup/search")
+def setup_search():
+    q = request.args.get("q", "").split(",")[0].strip()[:80]
+    if len(q) < 2:
+        return jsonify({"results": []})
+    try:
+        d = _get_json("https://geocoding-api.open-meteo.com/v1/search?"
+                      + urllib.parse.urlencode({"name": q, "count": 6, "language": "en"}))
+    except Exception as e:
+        print(f"place search failed: {e}")
+        return jsonify({"error": "Couldn't search. Check your internet connection."})
+    return jsonify({"results": [
+        {"lat": r["latitude"], "lon": r["longitude"], "place": r["name"],
+         "detail": ", ".join(x for x in (r.get("admin1"), r.get("country")) if x)}
+        for r in d.get("results") or []]})
+
+
+@app.post("/api/setup/locate")
+def setup_locate():
+    """Rough location from the internet address. Runs only when the user clicks the button."""
+    try:
+        d = _get_json("https://ipwho.is/")
+        if not d.get("success") or not d.get("city"):
+            raise ValueError("no city")
+        return jsonify({"lat": float(d["latitude"]), "lon": float(d["longitude"]), "place": d["city"]})
+    except Exception as e:
+        print(f"location lookup failed: {e}")
+        return jsonify({"error": "Couldn't detect your location. Search for your city instead."})
+
+
+@app.post("/api/setup/google-client")
+def setup_google_client():
+    """Save the user's own Google OAuth client file (Desktop app type)."""
+    try:
+        c = json.loads(str(body().get("text", ""))[:20000])
+        if "web" in c and "installed" not in c:
+            return jsonify({"error": "That's a Web application client. Create one of type Desktop app instead."})
+        cid, secret = c["installed"]["client_id"], c["installed"]["client_secret"]
+        if not (isinstance(secret, str) and cid.endswith(".apps.googleusercontent.com")):
+            raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return jsonify({"error": "That isn't a Google client file. Pick the JSON you downloaded from Google Cloud."})
+    out = {"installed": {"client_id": cid, "client_secret": secret,  # only ever talk to Google itself
+                         "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                         "token_uri": "https://oauth2.googleapis.com/token", "redirect_uris": ["http://localhost"]}}
+    (store.data_dir() / "credentials.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
     return jsonify({"ok": True})
 
 

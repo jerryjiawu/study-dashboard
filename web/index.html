@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/web/style.css">
   <link rel="stylesheet" href="/web/checklist.css">
+  <link rel="stylesheet" href="/web/setup.css">
 </head>
 <body>
   <!-- background -->
@@ -147,6 +148,7 @@
       <button class="icon-btn" id="panelBtn" title="Hide tasks (H)"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16"/><path d="M9 4v16"/></svg></button>
       <button class="icon-btn" id="calBtn" title="Hide calendar (C)"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
       <button class="icon-btn" id="examBtn" title="Exam checklist (E)"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18"/><path d="M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8.5h3M14 14.5h3"/></svg></button>
+      <button class="icon-btn" id="setupBtn" title="Settings"><svg class="icon" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
       <button class="icon-btn" id="fsBtn" title="Fullscreen (F)"><svg class="icon" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button class="icon-btn" id="helpBtn" title="Shortcuts (?)"><svg class="icon" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
     </section>
@@ -184,9 +186,68 @@
     </dl>
   </div>
 
+  <!-- setup guide: first run, and the settings button -->
+  <div class="setup" id="setup" role="dialog" aria-modal="true" aria-label="Setup" hidden>
+    <div class="setup-card acrylic">
+      <div class="setup-top"><span class="eyebrow" id="suStep"></span><span class="su-dots" id="suDots"></span></div>
+
+      <section data-step="Welcome">
+        <img src="/favicon.png" alt="" class="su-logo">
+        <h2>Welcome to Study Dashboard</h2>
+        <p>A calm place to study, with scenery that follows your real weather, a focus timer, your tasks, and lofi radio.</p>
+        <p class="su-dim">Setup takes about a minute. You can skip any step and change it later with the settings button in the bottom bar.</p>
+      </section>
+
+      <section data-step="Location">
+        <h2>Where are you?</h2>
+        <p>The scenery follows your local weather, sunrise and sunset.</p>
+        <form class="su-search" id="suSearch"><input id="suQuery" type="text" placeholder="Search for your city" aria-label="City" autocomplete="off" spellcheck="false" maxlength="80"><button class="su-btn">Search</button></form>
+        <button class="su-link" id="suLocate" type="button">Detect my location</button>
+        <span class="su-dim su-small">Looks up your internet address with ipwho.is</span>
+        <div class="su-results" id="suResults"></div>
+        <div class="su-chosen" id="suChosen" hidden></div>
+        <div class="su-row"><span>Temperature</span><span class="su-seg" id="suUnit"><button type="button" data-v="c">°C</button><button type="button" data-v="f">°F</button></span></div>
+      </section>
+
+      <section data-step="Google (optional)">
+        <h2>Connect Google</h2>
+        <p>Shows your Google Calendar and checks off your real Google Tasks. Everything else works without it.</p>
+        <div id="suGoogleSteps">
+          <p class="su-dim">Google needs you to make your own free access key, which takes about 5 minutes:</p>
+          <ol>
+            <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a> and create a project.</li>
+            <li>Turn on the <a href="https://console.cloud.google.com/apis/library/tasks.googleapis.com" target="_blank" rel="noopener">Tasks API</a> and the <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Calendar API</a>.</li>
+            <li>Set up the <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">consent screen</a>: choose <b>External</b>, then add yourself as a test user under <b>Audience</b>.</li>
+            <li>Under <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a>, create one of type <b>Desktop app</b> and download its JSON file.</li>
+          </ol>
+        </div>
+        <input type="file" id="suFile" accept=".json,application/json" hidden>
+        <div class="su-actions"><button class="su-btn" id="suSignin" type="button" hidden>Sign in with Google</button><button class="su-btn" id="suPick" type="button">Choose the JSON file</button></div>
+        <p class="su-status" id="suGoogleStatus" aria-live="polite"></p>
+      </section>
+
+      <section data-step="Preferences">
+        <h2>Preferences</h2>
+        <button class="su-toggle" id="suSound" type="button"><span><b>Background sounds</b><small>Rain, wind, rainforest and quiet music</small></span><i></i></button>
+        <button class="su-toggle" id="suLofi" type="button"><span><b>Lofi radio</b><small>Lofi Girl's live stream, in place of the music</small></span><i></i></button>
+        <button class="su-toggle" id="suPresence" type="button"><span><b>Show how many people are studying</b><small>Counts you too, by sending a random id</small></span><i></i></button>
+      </section>
+
+      <section data-step="Done">
+        <h2>You're all set</h2>
+        <dl class="su-keys"><dt>N</dt><dd>Add a task</dd><dt>Space</dt><dd>Start the focus timer</dd><dt>V</dt><dd>Sound volumes</dd><dt>L</dt><dd>Lofi radio</dd><dt>F</dt><dd>Fullscreen</dd><dt>?</dt><dd>All shortcuts</dd></dl>
+        <details><summary>Connect an AI assistant (optional)</summary><p class="su-dim su-small">Lets an app such as Claude Desktop manage your tasks. Add this to its MCP settings:</p><pre id="suMcp"></pre></details>
+        <p class="su-dim su-small">Your data is saved in <span id="suData"></span></p>
+      </section>
+
+      <div class="setup-nav"><button class="text-btn" id="suSkip" type="button">Skip setup</button><span></span><button class="su-btn ghost" id="suBack" type="button">Back</button><button class="su-btn primary" id="suNext" type="button">Next</button></div>
+    </div>
+  </div>
+
   <div class="toast acrylic" id="toast" hidden></div>
 
   <script src="/web/checklist.js"></script>
   <script src="/web/app.js"></script>
+  <script src="/web/setup.js"></script>
 </body>
 </html>
