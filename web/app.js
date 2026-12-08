@@ -59,7 +59,9 @@ function timeOfDay(h = new Date().getHours()) {
 
 // Rain follows the real weather; with no data, fall back to random showers.
 const fallbackRain = { on: false, until: Date.now() + rand(90, 360) * 1000 };
+let forceRain = prefs.get("forceRain", false);
 function wantRain() {
+  if (forceRain) return true;
   if (wxFresh()) return WX.raining;
   if (Date.now() > fallbackRain.until) {
     fallbackRain.on = !fallbackRain.on;
@@ -180,14 +182,15 @@ const Sound = {
     renderSoundBtn();
   },
   async fadeRain(to, ms) {
-    const from = this.rainLevel, steps = 30;
+    const from = this.rainLevel, steps = 30, run = (this.fade = {});
     if (to > 0 && this.unlocked && !this.muted) this.rain.play().catch(() => {});
     for (let i = 1; i <= steps; i++) {
+      if (this.fade !== run) return;  // a newer fade took over
       this.rainLevel = from + (to - from) * (i / steps);
       this.apply();
       await sleep(ms / steps);
     }
-    if (to === 0) this.rain.pause();
+    if (to === 0 && this.fade === run) this.rain.pause();
   },
   chime() {
     if (!this.ctx || this.muted) return;
@@ -224,6 +227,19 @@ function renderMixer() {
 function showVolume(el) {
   el.style.setProperty("--fill", el.value + "%");
   el.nextElementSibling.textContent = el.value + "%";
+}
+function renderRainBtn() {
+  const b = $("rainBtn");
+  b.classList.toggle("on", forceRain);
+  b.setAttribute("aria-pressed", forceRain);
+  b.lastElementChild.textContent = forceRain ? "On" : "Off";
+}
+function toggleForceRain() {
+  forceRain = !forceRain;
+  prefs.set("forceRain", forceRain);
+  if (forceRain && Sound.muted) Sound.toggle();
+  renderRainBtn();
+  Scene.wake();
 }
 function toggleMixer(force) {
   const el = $("mixer");
@@ -268,6 +284,10 @@ const Scene = {
   },
 
   raining: false,
+  wake() {},  // replaced while idling, to react right away
+  idle(ms) {
+    return new Promise((res) => { this.wake = res; setTimeout(res, ms); });
+  },
 
   // Every 15 s: follow the sun (day/sunset/night) and the weather (rain or not),
   // playing the transition clip whenever rain starts or stops.
@@ -292,7 +312,7 @@ const Scene = {
         this.raining = false;
       }
       await this.show(this.raining ? `${s}_rain` : s, true);
-      await sleep(15000);
+      if (wantRain() === this.raining) await this.idle(15000);  // else it was toggled mid-transition
     }
   },
 };
@@ -350,7 +370,7 @@ function renderTasks() {
 
   const hasLinked = tasks.some((t) => t.google);
   const sync = $("syncStatus");
-  const label = { ok: "Google Tasks", syncing: "Syncing", offline: "Offline", signin: "Google: sign in again" }[S.sync];
+  const label = { ok: "Google Tasks", syncing: "Syncing", offline: "Offline", signin: "Sign in again" }[S.sync];
   sync.hidden = !(label && (hasLinked || S.sync === "signin"));
   sync.className = "sync " + S.sync;
   sync.lastElementChild.textContent = label || "";
@@ -659,7 +679,7 @@ function renderCal() {
     nowEl.textContent = {
       off: "Connect Google to see today's events: run setup_google.py.",
       scope: "Calendar access needed: run setup_google.py again to allow it.",
-      signin: "Google sign-in expired: run setup_google.py.",
+      signin: "Google sign-in expired. Click \"Sign in again\" in the task panel.",
       error: "Couldn't load your calendar. Retrying shortly.",
       outdated: "The dashboard server is out of date. Restart server.py (or start.bat).",
     }[status] || "";
@@ -795,7 +815,15 @@ function toggleHelp(force) {
 
 $("soundBtn").addEventListener("click", () => toggleMixer());
 $("muteBtn").addEventListener("click", () => Sound.toggle());
+$("rainBtn").addEventListener("click", toggleForceRain);
 $("volReset").addEventListener("click", () => Sound.resetVolumes());
+async function googleSignIn() {
+  try {
+    const r = await api("/api/google/signin", "POST", {});
+    toast(r.status === "opened" ? "Finish signing in to Google in your browser." : "A Google sign-in page is already open in your browser.", 8000);
+  } catch { toast("Couldn't open Google sign-in."); }
+}
+$("syncStatus").addEventListener("click", () => { if (S?.sync === "signin") googleSignIn(); });
 sliders.forEach((el) => el.addEventListener("input", () => {
   Sound.setVolume(el.dataset.sound, el.value / 100);
   showVolume(el);
@@ -864,6 +892,7 @@ window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTi
 applyDim();
 renderSoundBtn();
 renderMixer();
+renderRainBtn();
 renderClock();
 Sound.init();
 wake();

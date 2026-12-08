@@ -37,6 +37,7 @@ def is_configured() -> bool:
 
 
 def _load_creds():
+    from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
@@ -47,14 +48,19 @@ def _load_creds():
     creds = Credentials.from_authorized_user_file(str(TOKEN_PATH))
     if not creds.valid:
         if creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+            try:
+                creds.refresh(Request())
+            except RefreshError as e:
+                if "invalid_grant" in str(e):  # expired or revoked: only signing in again helps
+                    raise NotAuthorized("Google sign-in expired. Run: python setup_google.py") from e
+                raise
             TOKEN_PATH.write_text(creds.to_json(), encoding="utf-8")
         else:
             raise NotAuthorized("Google token is invalid. Run: python setup_google.py")
     return creds
 
 
-def authorize_interactive() -> None:
+def authorize_interactive(timeout: int | None = None) -> None:
     """Open a browser for the one-time Google consent screen."""
     from google_auth_oauthlib.flow import InstalledAppFlow
 
@@ -65,7 +71,7 @@ def authorize_interactive() -> None:
             f"{store.data_dir()} (see README.md)."
         )
     flow = InstalledAppFlow.from_client_secrets_file(str(cf), SCOPES)
-    creds = flow.run_local_server(port=0, prompt="consent")
+    creds = flow.run_local_server(port=0, prompt="consent", timeout_seconds=timeout)
     TOKEN_PATH.write_text(creds.to_json(), encoding="utf-8")
 
 

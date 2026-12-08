@@ -86,7 +86,7 @@ const Scene = {
     for (let i = 0; ; i++) {
       if (i % 20 === 0) { try { const w = await api("/api/weather"); if (w.status === "ok") WX = w; } catch {} }
       const s = sceneNow();
-      await this.show(wxFresh() && WX.raining ? `${s}_rain` : s);
+      await this.show(prefs.get("forceRain", false) || (wxFresh() && WX.raining) ? `${s}_rain` : s);
       await sleep(15000);
     }
   },

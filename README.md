@@ -51,7 +51,7 @@ if `desktop/` changes or this folder moves).
 | C | hide or show the calendar |
 | E | show or hide the exam checklist |
 | D | dim the background (3 levels) |
-| V | sound volumes (rainforest, wind, rain and music; saved) |
+| V | sound volumes and Force rain (saved) |
 | M | mute or unmute |
 | F | fullscreen |
 | ? | show shortcuts |
@@ -148,8 +148,8 @@ The token is stored in `%LOCALAPPDATA%\StudyDashboard\token.json`, outside
 OneDrive.
 
 > While the consent screen is in *Testing* mode, Google expires the token
-> after 7 days. When the task panel says **Google: sign in again**, rerun
-> `setup_google.py`.
+> after 7 days. When the task panel says **Sign in again**, click it and
+> approve access in the browser.
 
 A small link icon marks tasks linked to Google. Grey means synced, amber means
 waiting to sync, red means an error (hover for details). Failed syncs are

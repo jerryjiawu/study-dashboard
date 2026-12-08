@@ -458,6 +458,30 @@ def focus():
     return jsonify(out)
 
 
+_signin_lock = threading.Lock()
+
+
+def _signin():
+    try:
+        gtasks.authorize_interactive(timeout=300)  # opens the default browser on this computer
+        _cal_cache["at"] = 0.0
+        fill_requested.set()
+        sync_wake.set()
+        print("Google sign-in finished")
+    except Exception as e:
+        print(f"Google sign-in failed: {e}")
+    finally:
+        _signin_lock.release()
+
+
+@app.post("/api/google/signin")
+def google_signin():
+    if not _signin_lock.acquire(blocking=False):
+        return jsonify({"status": "waiting"})  # a sign-in page is already open
+    threading.Thread(target=_signin, daemon=True).start()
+    return jsonify({"status": "opened"})
+
+
 @app.post("/api/sync")
 def sync_now():
     if gtasks.is_configured():
