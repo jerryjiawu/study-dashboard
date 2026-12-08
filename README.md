@@ -12,6 +12,7 @@ Calendar) checks it off on the dashboard within about 45 seconds.
 
 ```
 server.py        local web server (http://127.0.0.1:8765) + Google sync
+tools/           make_sounds.py builds sounds/smooth, the evened-out copies that play
 web/             the UI (index.html, style.css, app.js)
 mcp_server.py    MCP server your AI talks to (stdio)
 gtasks.py        Google Tasks + Calendar APIs, two-way task sync

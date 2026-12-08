@@ -115,6 +115,99 @@ async function pollOnline() {
 
 /* ==================================================================== audio */
 
+// The files in sounds/smooth are evened-out copies (tools/make_sounds.py).
+
+// A gapless ambient loop: fades in and out, glides between volumes.
+class Loop {
+  constructor(name) { this.url = `/media/sounds/smooth/${name}.ogg`; this.paused = true; this._v = 0; }
+  get volume() { return this._v; }
+  set volume(v) {
+    this._v = v;
+    if (this.gain && !this.paused) this.glide(v, 0.15);
+  }
+  glide(v, tau) {
+    const t = Sound.ctx.currentTime, g = this.gain.gain;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(v, t, tau);
+  }
+  async play() {
+    if (!this.paused || !Sound.ctx) return;
+    this.paused = false;
+    const run = (this.run = {});
+    try {
+      this.loading ??= fetch(this.url).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((b) => Sound.ctx.decodeAudioData(b));
+      const buffer = await this.loading;
+      if (this.run !== run) return;  // paused while loading
+      this.gain = new GainNode(Sound.ctx, { gain: 0 });
+      this.src = new AudioBufferSourceNode(Sound.ctx, { buffer, loop: true });
+      this.src.connect(this.gain).connect(Sound.ctx.destination);
+      this.src.start(0, Math.random() * buffer.duration);
+      this.glide(this._v, 0.8);
+    } catch (e) {
+      this.loading = null;
+      if (this.run === run) this.paused = true;
+      throw e;
+    }
+  }
+  pause() {
+    if (this.paused) return;
+    this.paused = true;
+    this.run = null;
+    if (!this.src) return;
+    this.glide(0, 0.15);
+    this.src.stop(Sound.ctx.currentTime + 1);
+    this.src = this.gain = null;
+  }
+}
+
+// The built-in songs, each crossfading into the next.
+class Music {
+  constructor(urls, fade = 7) {
+    this.urls = urls; this.fade = fade; this.next = 0;
+    this.els = [new Audio(), new Audio()];
+    this.cur = 0;
+    this.volume = 0;
+    this.level = 0;  // fades in on play and out on pause
+    this.paused = true;
+    this.els.forEach((el, i) => {
+      el.addEventListener("ended", () => { if (i === this.cur) this.advance(); });
+      el.addEventListener("error", () => { if (i === this.cur && el.src) setTimeout(() => this.advance(), 5000); });
+    });
+  }
+  async play() {
+    if (!this.paused) return;
+    this.paused = false;
+    this.timer ??= setInterval(() => this.tick(), 50);
+    if (!this.els[this.cur].src) this.advance();
+    else this.els.forEach((el) => { if (el.src && !el.ended) el.play().catch(() => {}); });
+  }
+  pause() { this.paused = true; }  // tick() fades out, then stops
+  advance() {
+    this.cur = 1 - this.cur;
+    const el = this.els[this.cur];
+    el.src = this.urls[this.next];
+    this.next = (this.next + 1) % this.urls.length;
+    el.volume = 0;
+    if (!this.paused) el.play().catch(() => {});
+  }
+  tick() {
+    this.level = Math.max(0, Math.min(1, this.level + (this.paused ? -0.08 : 0.04)));
+    if (this.paused && this.level === 0) {
+      this.els.forEach((el) => el.pause());
+      clearInterval(this.timer);
+      this.timer = null;
+      return;
+    }
+    const now = this.els[this.cur];
+    if (!this.paused && now.duration - now.currentTime < this.fade) this.advance();
+    for (const el of this.els) {
+      const left = el.duration ? el.duration - el.currentTime : this.fade;
+      const edge = Math.max(0, Math.min(1, el.currentTime / this.fade, left / this.fade));
+      el.volume = Math.max(0, Math.min(1, this.volume * this.level * Math.sin(edge * Math.PI / 2)));
+    }
+  }
+}
+
 // Saved volume (0 to 1) of each sound.
 const VOL_DEFAULTS = { rainforest: 0.25, wind: 0.25, rain: 0.5, music: 0.12, lofi: 0.4 };
 
@@ -123,17 +216,14 @@ const Sound = {
   unlocked: false,
   muted: prefs.get("muted", false),
   rainLevel: 0,  // 0 = dry, 1 = raining; scaled by vol.rain
-  music: new Audio(),
+  music: new Music(Array.from({ length: 7 }, (_, i) => `/media/sounds/smooth/track${i + 1}.ogg`).sort(() => Math.random() - 0.5)),
   lofi: new Audio(),
-  rainforest: Object.assign(new Audio("/media/sounds/rainforest.mp3"), { loop: true }),
-  wind: Object.assign(new Audio("/media/sounds/wind.mp3"), { loop: true }),
-  rain: Object.assign(new Audio("/media/sounds/rain.wav"), { loop: true }),
-  playlist: Array.from({ length: 7 }, (_, i) => `/media/sounds/track${i + 1}.mp3`).sort(() => Math.random() - 0.5),
-  track: 0,
+  rainforest: new Loop("rainforest"),
+  wind: new Loop("wind"),
+  rain: new Loop("rain"),
   ctx: null,
 
   init() {
-    this.music.addEventListener("ended", () => this.nextTrack());
     const unlock = () => {
       if (this.unlocked) return;
       this.unlocked = true;
@@ -154,22 +244,16 @@ const Sound = {
   startMusic() {
     if (!this.unlocked || this.muted) return;
     if (Lofi.on) { this.music.pause(); Lofi.connect(); }
-    else if (!this.music.src) this.nextTrack();
     else this.music.play().catch(() => {});
   },
   stopAll() {
     [this.rainforest, this.wind, this.rain, this.music].forEach((a) => a.pause());
     Lofi.disconnect();
   },
-  nextTrack() {
-    this.music.src = this.playlist[this.track];
-    this.track = (this.track + 1) % this.playlist.length;
-    if (this.unlocked && !this.muted && !Lofi.on) this.music.play().catch(() => {});
-  },
   apply() {
-    const m = this.muted ? 0 : 1;
-    for (const k of ["rainforest", "wind", "music", "lofi"]) this[k].volume = this.vol[k] * m;
-    this.rain.volume = this.vol.rain * this.rainLevel * m;
+    // muting stops the sounds (stopAll), so volumes don't depend on it
+    for (const k of ["rainforest", "wind", "music", "lofi"]) this[k].volume = this.vol[k];
+    this.rain.volume = this.vol.rain * this.rainLevel;
   },
   setVolume(k, v) {
     this.vol[k] = v;
